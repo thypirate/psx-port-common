@@ -39,7 +39,7 @@ except ImportError:
     sys.exit("audit_exe.py needs numpy 2 (pip install numpy, or use the port's build-win-tools/venv python)")
 
 RAW, USER_OFF, USER = 2352, 24, 2048
-CHUNK = 4 << 20
+CHUNK = 1 << 20  # Windows per batch. Several 64-bit temporary arrays coexist during the search.
 MIN_DISTINCT = 12
 MAX_PERIOD = 8
 MAX_BREAKS = 6  # a step pattern may break this often in a window (00 00 30 31 .. 39 61 62: digit tables)
@@ -88,6 +88,51 @@ def trivial(b, n, w):
         lanes.append(np.bitwise_count(v[:n]).astype(np.int16))
     out |= sum(lanes) < MIN_DISTINCT
     return out
+
+
+def form1_sectors(stream, count):
+    """Scan sector headers in separate mappings so old pages can leave the working set."""
+    blocks = []
+    batch = max(1, CHUNK // RAW)
+    for base in range(0, count, batch):
+        length = min(batch, count - base)
+        rows = np.memmap(stream, mode="r", dtype=np.uint8, offset=base * RAW, shape=(length, RAW))
+        blocks.append(base + np.flatnonzero((rows[:, 15] == 2) & ((rows[:, 18] & 0x20) == 0)))
+    return np.concatenate(blocks)
+
+
+class Form1Data:
+    """Logical disc payload with byte offsets in the concatenated Form 1 sectors.
+
+    Gather a batch on demand. chunks() already includes the w-1 trailing
+    bytes needed for matches crossing a chunk boundary. Match confirmation uses the same offset mapping.
+    """
+    def __init__(self, stream, lbas):
+        self.stream = stream
+        self.lbas = lbas
+        self.base = 0
+        self.cache = np.empty(0, np.uint8)
+
+    def __len__(self):
+        return len(self.lbas) * USER
+
+    def __getitem__(self, key):
+        start, stop, step = key.indices(len(self))
+        if step != 1:
+            raise ValueError("only contiguous disc slices are supported")
+        if stop <= start:
+            return self.cache[:0]
+        if start < self.base or stop > self.base + len(self.cache):
+            first = start // USER
+            last = (stop + USER - 1) // USER
+            # Keep one batch for adjacent slices when confirming a run byte for byte.
+            lbas = self.lbas[first:max(last, first + 16)]
+            base = int(lbas[0])
+            count = int(lbas[-1]) + 1 - base
+            rows = np.memmap(self.stream, mode="r", dtype=np.uint8, offset=base * RAW, shape=(count, RAW))
+            self.cache = rows[lbas - base, USER_OFF:USER_OFF + USER].reshape(-1)
+            self.base = first * USER
+        return self.cache[start - self.base:stop - self.base]
 
 
 def chunks(data, w, filtered, skip=None):
@@ -161,6 +206,9 @@ def iso_files(sectors):
         return sorted(walk(struct.unpack_from("<I", root, 2)[0], struct.unpack_from("<I", root, 10)[0], ""))
     except (IndexError, UnicodeError, struct.error):
         return []
+    finally:
+        # The recursive generator otherwise retains its closure (including the disc mapping) until GC.
+        del walk
 
 
 def unpacked_files(recipe, sectors, files, psxrecomp):
@@ -215,18 +263,32 @@ def main():
             print(f"no such file: {f}", file=sys.stderr)
             return 2
 
-    raw = np.fromfile(a.disc, np.uint8)
-    if len(raw) % RAW or len(raw) == 0:
+    size = a.disc.stat().st_size
+    if size % RAW or size == 0:
         print(f"{a.disc} is not a raw 2352-byte-sector image", file=sys.stderr)
         return 2
-    sectors = raw.reshape(-1, RAW)
-    form1 = np.flatnonzero((sectors[:, 15] == 2) & ((sectors[:, 18] & 0x20) == 0))
-    files = iso_files(sectors)
-    sources = [(f"disc ({len(form1)} Form 1 sectors)",
-                np.ascontiguousarray(sectors[form1, USER_OFF:USER_OFF + USER]).reshape(-1))]
-    if a.aot:
-        sources += unpacked_files(a.aot, sectors, files, a.psxrecomp or a.aot.resolve().parent.parent / "psxrecomp")
-    del raw, sectors
+    if a.exe.stat().st_size < w:
+        print(f"{a.exe}: shorter than --min-run ({w} bytes)", file=sys.stderr)
+        return 2
+    with a.disc.open("rb") as stream:
+        form1 = form1_sectors(stream, size // RAW)
+        if len(form1) * USER < w:
+            print(f"{a.disc}: insufficient Mode 2 Form 1 data ({len(form1)} sectors), check the data track",
+                  file=sys.stderr)
+            return 2
+        sources = [(f"disc ({len(form1)} Form 1 sectors)", Form1Data(stream, form1))]
+        # Map the whole image only for random access to ISO metadata and optional packed files.
+        sectors = np.memmap(stream, mode="r", dtype=np.uint8, shape=(size // RAW, RAW))
+        files = iso_files(sectors)
+        if a.aot:
+            root = a.psxrecomp or a.aot.resolve().parent.parent / "psxrecomp"
+            sources += unpacked_files(a.aot, sectors, files, root)
+        del sectors
+        return compare(a, sources, files, form1)
+
+
+def compare(a, sources, files, form1):
+    w = a.min_run
     sources += [(str(f), np.fromfile(f, np.uint8)) for f in a.against]
 
     def where(src, off):

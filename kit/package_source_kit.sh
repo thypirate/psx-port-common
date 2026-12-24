@@ -362,16 +362,7 @@ printf '%s\n' "${VERSION}" > "${STAGE}/VERSION"
 } > "${STAGE}/KIT_MANIFEST.txt"
 
 # --- Gate 2: the staged tree, whatever produced it. ---
-STAGED_BAD="$(cd "${STAGE}" && find . -type f | sed 's|^\./||' | grep -iE \
-  '^(generated|disc|bios|saves|evidence|analysis|prepared_disc|gameplay-recording)/|\.(cue|iso|img|chd|ccd|sub|mcd|mcr|car|mp4)$|(^|/)SCPH[^/]*\.(bin|c|h)$|(^|/)SCPH[0-9]*_(full|dispatch)[^/]*\.c$|_full_[0-9]+\.c$|(^|/)overlays_static[^/]*\.c$' \
-  | grep -vxE 'bios/(openbios\.bin|OpenBIOS\.LICENSE)' || true)"
-# The setup launcher's OpenBIOS copy (bios/) is the only bios/ content allowed at the kit root.
-STAGED_BIN="$(cd "${STAGE}" && find . -type f -iname '*.bin' | sed 's|^\./||' | grep -vxE '(psxrecomp/)?bios/openbios\.bin' || true)"
-if [[ -n "${STAGED_BAD}${STAGED_BIN}" ]]; then
-  die "refusing to package: staged kit holds disc/BIOS/card/generated content:
-${STAGED_BAD}
-${STAGED_BIN}"
-fi
+port_check_kit stage "${STAGE}" || die "staged kit failed the release checks"
 for f in LICENSE LICENSE-PolyForm.md psxrecomp/LICENSE psxrecomp/PERMISSIONS.md port-common/LICENSE; do
   [[ -f "${STAGE}/${f}" ]] || die "staged kit is incomplete: no ${f}"
 done

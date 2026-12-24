@@ -40,6 +40,22 @@ port_env_load() {
   PORT_ENV_KEYS+=(EXE_NAME SETUP_EXE BUNDLE_ID LOCAL_BUILD_DIR TEST_EXE_FORBIDDEN)
 }
 
+# port_check_kit stage|assets DIR. Run the same validator before and after archiving.
+port_check_kit() {
+  local script py
+  local -a required
+  script="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/check_release_assets.py"
+  read -r -a required <<< "${PORT_KIT_REQUIRED_FILES:-}"
+  for py in python3 python py; do
+    if "${py}" -I -B -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null; then
+      "${py}" -I -B "${script}" "$1" "$2" "${PORT_EXE_NAME}" "${PORT_SETUP_EXE}" ${required[@]+"${required[@]}"}
+      return $?
+    fi
+  done
+  echo "error: kit validation needs Python 3.9+" >&2
+  return 1
+}
+
 port_need() {
   local k v missing=()
   for k in "$@"; do

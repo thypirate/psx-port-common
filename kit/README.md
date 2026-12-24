@@ -10,6 +10,7 @@ stay the same). Every script here finds the port two folders up (`<port>/port-co
 | `build_setup_host.sh` | builds the Windows setup launcher `<PRODUCT>.exe` (no game C, OpenBIOS only) |
 | `build_kit_cache.sh` | prebuilt emitters + framework compiler cache for the Windows kit |
 | `check_release_assets.sh` | checks a folder of release assets (local `dist/`, or a published release) |
+| `check_release_assets.py` | applies shared path checks to both staged trees and archives, then verifies release checksums and layout in assets mode |
 | `check_kit_options.py` | drift test: the cmake options of every build path against the player scripts |
 | `package_windows.sh`, `release_zip.sh`, `test_build.sh` | the local playtest zip and the pre-push test build (ports with a `scripts/` wrapper for them) |
 | `templates/*.in` | `Build_From_Disc.cmd`, `build_from_disc.sh`, `play.sh`, written into the kit root with the port's values |
@@ -18,6 +19,23 @@ stay the same). Every script here finds the port two folders up (`<port>/port-co
 The reusable workflows are in `.github/workflows/`: `kit-release.yml` (the port's `release.yml` calls it) and
 `kit-check-release.yml` (the port's `check-release.yml`). Pin them to the commit the port's `port-common/` submodule
 pins, so the workflow and the scripts it runs come from the same commit.
+
+## Validation
+
+Packaging and release checks need Python 3.9 or later with its standard library. The Bash entry points select
+an interpreter and pass the port settings. The kit checker uses the pinned `tools/audit_release.py` rules on
+both the staged files and the finished archive. This catches a save or generated source even if the file was
+added after staging. Keep game executables out of the kit. The setup launcher and specific OpenBIOS files
+are expected. Links and duplicate normalized filenames are refused.
+
+Run `bash scripts/check_release_assets.sh DIR` from the port. Give each kit one adjacent `.sha256` file with
+one record naming exactly that archive. The checker hashes the archive itself, so a copied sidecar cannot
+verify another kit. It also checks archive integrity and required files under one root. The release workflow
+separately requires all three platforms. For a full content or manifest audit run
+`python -I port-common/tools/audit_release.py --help` and supply the intended manifest and OpenBIOS exceptions.
+
+Run `python -m unittest discover -s tests -v` from the Common checkout with Git Bash or Bash and NumPy 2.
+The tests use temporary kits and synthetic disc sectors.
 
 ## packaging/port.env
 

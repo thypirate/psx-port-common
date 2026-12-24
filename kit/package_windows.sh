@@ -67,11 +67,14 @@ while IFS= read -r -d '' f; do against+=(--against "$f"); done < <(
     find "$ROOT/bios" -maxdepth 1 -type f ! -iname openbios.bin ! -iname '*.license' -print0 2>/dev/null)
 # AUDIT_ARGS paths are relative to the port, so the audit runs there.
 read -r -a audit_args <<< "${PORT_AUDIT_ARGS:-}"
-if ! (cd "$ROOT" && "$AUDIT_PY" -I "$ROOT/port-common/tools/audit_exe.py" "$EXE" --disc "$DISC_BIN" \
-        ${audit_args[@]+"${audit_args[@]}"} "${against[@]}"); then
-    echo "refusing to package: $EXE holds bytes of the disc or a retail BIOS (listed above)." >&2
+(cd "$ROOT" && "$AUDIT_PY" -I "$ROOT/port-common/tools/audit_exe.py" "$EXE" --disc "$DISC_BIN" \
+        ${audit_args[@]+"${audit_args[@]}"} "${against[@]}") || {
+    case $? in
+        2) echo "refusing to package: invalid audit input, check the data track and executable." >&2 ;;
+        *) echo "refusing to package: executable audit failed, see details above." >&2 ;;
+    esac
     exit 1
-fi
+}
 
 rm -rf "$PKG"
 mkdir -p "$PKG/mods"

@@ -28,6 +28,7 @@ sf-engine/                Syphon Filter engine enhancements shared by the SF1, S
 cmake/sf_engine.cmake     adds sf-engine modules to a port's executable
 tools/sf_manifests.py     writes a port's manifests from the templates and its values; --check fails on drift
 tools/audit_exe.py        release check: the built exe holds no run of bytes from the player's disc or a retail BIOS
+tools/audit_release.py    package path and content checks, pinned from the ps1-recomp skill
 tools/smoke_boot.py       headless, muted boot test over the debug server (pinned copy of the ps1-recomp skill's)
 tools/check_skills_sync.py  fails when a pinned copy differs from the skill's script
 kit/                      the release-kit pipeline: kit packaging, setup launcher, kit cache, release checks, player
@@ -108,6 +109,11 @@ written in them.
   packed, using the framework's own decoder from the port's `psxrecomp/`). A port's packaging script runs it with
   `python -I` and numpy 2. Exit 0 clean, 1 shared runs, 2 bad input. Runs that lie mostly inside a standard public
   table the tool computes itself (the CRC-32 table, which zlib-style libraries in the exe also hold) are set aside.
+  The executable and selected Mode 2 Form 1 payload must each hold at least one full comparison window. Check
+  the data track if the tool returns 2. Reads use bounded batches that overlap by one window minus one byte
+  so a match can cross a batch boundary. Reported sector numbers refer to the original disc.
+- `tools/audit_release.py` supplies the filename rules and archive readers for both kit checks. Update this copy
+  from the skill with the same sync command as `smoke_boot.py`. See [kit validation](kit/README.md#validation).
 - `tools/smoke_boot.py`: the source is the `ps1-recomp` skill (github.com/thypirate/psx-recomp-skills,
   `skills/ps1-recomp/scripts/smoke_boot.py`); this is a pinned copy, so a port runs it without a skills checkout.
   Each port has a small `scripts/smoke_boot.py` of its own that passes its game's values (runtime, disc, watch
