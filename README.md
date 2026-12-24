@@ -26,6 +26,9 @@ sf-engine/                Syphon Filter engine enhancements shared by the SF1, S
   sf_right_stick_camera.* right-stick orbit of the follow camera (SF2, SF3)
   manifests/              mod manifest templates of those modules (and distant characters), defaults.toml
 cmake/sf_engine.cmake     adds sf-engine modules to a port's executable
+smooth-motion/            Smooth Motion (60 fps in-betweens): the part of the ports' scene files that is the same in every game
+  scene_tags.h            source tags, vertex cache, subdivision sources
+  scene_frame.h           drawn positions, frame maps, motion field, spinning parts, colours, depth and marks
 tools/sf_manifests.py     writes a port's manifests from the templates and its values; --check fails on drift
 tools/audit_exe.py        release check: the built exe holds no run of bytes from the player's disc or a retail BIOS
 tools/audit_release.py    package path and content checks, pinned from the ps1-recomp skill
@@ -99,6 +102,24 @@ Their mod manifests come from `sf-engine/manifests/<module>.toml.in` with the po
 python3 port-common/tools/sf_manifests.py --port .           # write mods/preloaded/packages/sfN.enhancement.*
 python3 port-common/tools/sf_manifests.py --port . --check   # exit 1 when a committed manifest differs
 ```
+
+## Smooth Motion scene core
+
+`smooth-motion/` holds the functions of a port's Smooth Motion scene file (`src/<port>_scene.c`) that are the same in
+every port, with the state they share. They are headers of static functions, included by the scene file and never
+compiled on their own: the functions run per triangle, and in the scene file's own translation unit the compiler
+inlines them as if they were written there. No CMake step is needed.
+
+```c
+typedef struct { float x, y, z; } P3;
+typedef struct { uint64_t tok; P3 p; /* ... */ } SrcV;           /* this game's records */
+#include "../port-common/smooth-motion/scene_tags.h"
+/* this game's Deriv, Tri and Rec */
+#include "../port-common/smooth-motion/scene_frame.h"
+```
+
+Each header names the record members it uses; a game adds its own. Hooks, addresses, options and functions that differ
+between games stay in the port. After a change, run `tools/smooth_gate.py` in every port that includes them.
 
 ## Tools
 
