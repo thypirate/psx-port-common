@@ -114,17 +114,24 @@ inlines them as if they were written there. No CMake step is needed.
 ```c
 typedef struct { float x, y, z; } P3;
 typedef struct { uint64_t tok; P3 p; /* ... */ } SrcV;           /* this game's records */
+#define SCENE_TAG_CALL(v) ((void)0)                              /* this game's settings, each before its header */
 #include "../port-common/smooth-motion/scene_tags.h"
 /* this game's Deriv, Tri and Rec */
+#define SCENE_NOTE_OVERWRITTEN() ((void)0)
 #include "../port-common/smooth-motion/scene_frame.h"
-/* new_tri, and later in the file: ClipV, s_pv, s_fade, SCENE_FADES_ENV */
+/* new_tri, and later in the file: ClipV, s_out_tri, s_pv, s_fade, same_list, SCENE_FADES_ENV, SCENE_SPIN_SKIP ... */
 #include "../port-common/smooth-motion/scene_pair.h"
 /* the functions scene_pair.h declares */
 ```
 
 Each header names the record members it uses; a game adds its own. Hooks, addresses, options and functions that differ
 between games stay in the port. `scene_pair.h` declares the ones it calls (`pairable`, `old_vertex`, `clip_near` ...): a
-port defines each under that name, and one that is missing or has another signature does not build. After a change, run
+port defines each under that name, and one that is missing or has another signature does not build.
+
+Where games differ inside a shared function by a line, that line is a `SCENE_*` macro or a one-line function the port
+defines before the include; each header's comment lists its own. They are settled when the port is compiled, so a game
+without the line gets the same machine code as if it were not there. Every port defines every one of them, also when it
+does nothing: a new port then has to decide, and a missing one does not build. After a change, run
 `tools/smooth_gate.py` in every port that includes them.
 
 ## Tools

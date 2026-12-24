@@ -3,11 +3,21 @@
  *
  * These functions are the same in every game, but call or read something that is not. The port supplies that part
  * under the name used here. Before the include:
- *   ClipV            a corner for clip_near. Used here: p.
+ *   ClipV            a corner for clip_near and clip_box. Used here: p, u, v, c, sz_bias, how.
+ *   s_out_tri, s_out_mat, s_out_fix  the in-between's triangles, their materials, and their vertices to move with the
+ *                    motion field.
  *   s_pv             the provider's counters. Used here: depth.
  *   s_fade           the screen fades' counters. Used here: overlays, blended, unpaired, last_old, last_new.
  *   MAX_TRIS         the most triangles in a frame.
  *   SCENE_FADES_ENV  the name of the test variable that overrides the Screen fades option.
+ *   same_list(a, b)  two triangles of two frames are in the same display list: by the list's number, or counted from
+ *                    the scene's list in a game whose number of lists before it changes.
+ *   SCENE_OWN_WINDOW(t)   triangle t belongs to a window inside the frame (a scope's picture), which native-wide does
+ *                    not widen; 0 in a game without one.
+ *   SCENE_NOTE_CUT(c)     marks ClipV *c as a point the clipping made, for a port's debug output, or ((void)0).
+ *   SCENE_NOTE_OUT(n)     clears a port's own record of output triangle n, or ((void)0).
+ *   SCENE_SPIN_SKIP(grp)  1: the port moves this part itself and it must not be turned (a wheel that goes with its
+ *                    car's body); 0 in a game without such parts.
  * After it, the functions declared below. The Tri members used here besides scene_frame.h's: f.
  * (rect_tris in scene_frame.h takes the port's new_tri the same way.) */
 #ifndef SMOOTH_MOTION_SCENE_PAIR_H
@@ -18,23 +28,25 @@
 
 /* The port's part */
 static int pairable(const Tri* t);                 /* a screen-space primitive that may pair with an older one */
-static int same_look(const Tri* a, const Tri* b);  /* same list, kind, texture and blending */
-static int fade_same(const Tri* a, const Tri* b);  /* the same screen fade overlay in two frames */
 static const Tri* otri_find(const Rec* old, const Tri* t); /* the older frame's triangle with t's corners, or NULL */
 static uint32_t triset_find(uint64_t k);           /* the newer frame's triangle with key k, UINT32_MAX: none */
-static const Spin* spin_group(uint32_t grp);       /* the group's fitted spin, NULL: moves in a straight line */
 /* A vertex in the older frame and how it was found (has_old). */
 static char old_vertex(const Rec* old, const Rec* nw, const Tri* t, uint64_t tok, const P3* pn, int world, P3* q);
 /* The in-between position of corner k (q older, p newer): straight, or turned with its spinning part. */
 static void lerp_p(const Rec* nw, const Tri* t, int k, const P3* q, const P3* p, double alpha, P3* out);
-static int clip_near(const ClipV in[3], float nz, ClipV out[4]); /* corners left of a triangle cut at z = nz */
-/* One original triangle of a spinning part, turned, clipped and submitted; returns the new triangle count. */
-static uint32_t spin_emit(const Spin* g, const Tri* t, PsxPresentationMaterial m, uint64_t texture, double alpha,
-                          int ox, int y, uint32_t identity, uint32_t n);
 
 /* ------------------------------------------------------------------------------------------------------------ */
 /* Pairing screen-space primitives                                                                               */
 
+/* The same list, kind, texture and blending. */
+static int same_look(const Tri* a, const Tri* b) {
+    if (!same_list(a, b) || a->kind != b->kind || a->textured != b->textured || a->m.semi != b->m.semi) return 0;
+    if (!a->textured) return 1;
+    if (a->m.texpage != b->m.texpage || a->m.clut_x != b->m.clut_x || a->m.clut_y != b->m.clut_y) return 0;
+    for (int k = 0; k < 3; k++)
+        if (a->u[k] != b->u[k] || a->v[k] != b->v[k]) return 0;
+    return 1;
+}
 #define PAIR_CANDIDATES 2048
 static uint32_t s_cand[PAIR_CANDIDATES], s_ncand; /* the older frame's primitives a newer one may pair with */
 static void pair_index(const Rec* old) {
@@ -106,6 +118,12 @@ static void line_pair(const Rec* old, const Rec* nw) {
 
 static int s_spin_hold; /* 1: a spinning part near the camera is held at the newer frame */
 static int s_spin_rebuild = 1; /* 0 with s_spin_hold 0: the pieces the game cut are turned, not the original polygon */
+static int s_spin_on = 1; /* 0: no part is turned, all move in a straight line (a port's debug command) */
+/* The group's fitted spin, NULL: moves in a straight line. */
+static const Spin* spin_group(uint32_t grp) {
+    const Spin* g = s_spin_on && !SCENE_SPIN_SKIP(grp) ? spin_find(grp, 0) : NULL;
+    return g && g->ok == 1 ? g : NULL;
+}
 static const Spin* spin_of(const Tri* t) { return spin_group(t->grp); }
 static int spin_near(const Tri* t) {
     const Spin* g = s_spin_hold || s_spin_rebuild ? spin_of(t) : NULL;
@@ -148,6 +166,95 @@ static char lerp_vertex(const Rec* old, const Rec* nw, const Tri* t, int k, doub
     if (!has_old(c)) return c;
     lerp_p(nw, t, k, &q, &t->p[k], alpha, out);
     return c;
+}
+
+/* ------------------------------------------------------------------------------------------------------------ */
+/* Clipping                                                                                                      */
+
+/* Near-plane clipping in between, as the native frames do it (gpu.c native_wide_projective_draw, near_z of the
+ * projection): the homogeneous projection (x*z, y*z, z) is linear in view space, so the polygon is cut at
+ * z = near_z by linear interpolation of position, texture coordinates and colour, and drawn as one or two
+ * triangles. Without it, a wall passing the camera was drawn in between from the game's clamped screen shape. */
+static int clip_near(const ClipV in[3], float nz, ClipV out[4]) {
+    int n = 0;
+    for (int k = 0; k < 3; k++) {
+        const ClipV* a = &in[k];
+        const ClipV* b = &in[(k + 1) % 3];
+        const int ain = a->p.z >= nz, bin = b->p.z >= nz;
+        if (ain) out[n++] = *a;
+        if (ain != bin) {
+            const float f = (nz - a->p.z) / (b->p.z - a->p.z);
+            ClipV* c = &out[n++];
+            c->p.x = a->p.x + (b->p.x - a->p.x) * f;
+            c->p.y = a->p.y + (b->p.y - a->p.y) * f;
+            c->p.z = nz;
+            c->u = a->u + (b->u - a->u) * f;
+            c->v = a->v + (b->v - a->v) * f;
+            c->sz_bias = a->sz_bias + (b->sz_bias - a->sz_bias) * f;
+            for (int j = 0; j < 3; j++) c->c[j] = a->c[j] + (b->c[j] - a->c[j]) * f;
+            c->how = has_old(a->how) && has_old(b->how) ? 'L' : 'T';
+            SCENE_NOTE_CUT(c);
+        }
+    }
+    return n;
+}
+/* The native frame cuts such a polygon at the draw area's edges too, in the same homogeneous space
+ * (gpu_projective_clip.h, from gl_renderer_draw_projected_triangle), so the colour and texture coordinates it
+ * interpolates across the screen start from their true values at the screen edge. Cut at the near plane alone, an
+ * in-between interpolated them on screen from a corner far off it: a wall beside the camera whose corner behind it
+ * is lit differently came out darker in between than in the game frames, a 20 Hz flicker while standing still.
+ * dx, dy: the screen offset of (x / z, y / z); x0..y1: the box, in output pixels. */
+static int clip_box(ClipV* poly, int n, double dx, double dy, double x0, double x1, double y0, double y1) {
+    ClipV tmp[12];
+    for (int plane = 0; plane < 4 && n; plane++) {
+        int m = 0;
+        for (int k = 0; k < n && m < 11; k++) {
+            const ClipV* a = &poly[(k + n - 1) % n];
+            const ClipV* b = &poly[k];
+            double d[2];
+            for (int s = 0; s < 2; s++) {
+                const P3* p = s ? &b->p : &a->p;
+                d[s] = plane == 0 ? p->x + (dx - x0) * p->z
+                     : plane == 1 ? (x1 - dx) * p->z - p->x
+                     : plane == 2 ? p->y + (dy - y0) * p->z
+                                  : (y1 - dy) * p->z - p->y;
+            }
+            if ((d[0] >= 0) != (d[1] >= 0)) {
+                const float f = (float)(d[0] / (d[0] - d[1]));
+                ClipV* c = &tmp[m++];
+                c->p.x = a->p.x + (b->p.x - a->p.x) * f;
+                c->p.y = a->p.y + (b->p.y - a->p.y) * f;
+                c->p.z = a->p.z + (b->p.z - a->p.z) * f;
+                c->u = a->u + (b->u - a->u) * f;
+                c->v = a->v + (b->v - a->v) * f;
+                c->sz_bias = a->sz_bias + (b->sz_bias - a->sz_bias) * f;
+                for (int j = 0; j < 3; j++) c->c[j] = a->c[j] + (b->c[j] - a->c[j]) * f;
+                c->how = has_old(a->how) && has_old(b->how) ? 'L' : 'T';
+                SCENE_NOTE_CUT(c);
+            }
+            if (d[1] >= 0) tmp[m++] = *b;
+        }
+        memcpy(poly, tmp, (size_t)m * sizeof *tmp);
+        n = m;
+    }
+    return n;
+}
+/* Native-wide: a packet's clip widens to the wide surface's sides, except the inner edge of a split-screen half (its
+ * draw area exactly the left or right half of the frame: the two-player arenas), which the native frames keep too
+ * (psxrecomp gpu_gl_renderer.c wide_split_cols). Without it the left player's view spilled over the right margin and
+ * the right player's view stopped at the 4:3 edge. ox: output column of display column 0; [cx0, cx1]: the wide
+ * output columns. A window inside the frame (SCENE_OWN_WINDOW) keeps its own size. */
+static void wide_clip_x(const Tri* t, const PsxPresentationMaterial* m, int ox, int cx0, int cx1, int* c0, int* c2) {
+    if (SCENE_OWN_WINDOW(t)) return;
+    const int native_w = cx1 + 1 - cx0 - 2 * (ox - cx0);
+    *c0 = cx0;
+    *c2 = cx1;
+    if (native_w < 2 || (native_w & 1)) return;
+    const int half = native_w / 2;
+    if (m->clip[0] == 0 && m->clip[2] == half - 1)
+        *c2 = ox + half - 1;
+    else if (m->clip[0] == half && m->clip[2] == native_w - 1)
+        *c0 = ox + half;
 }
 
 /* ------------------------------------------------------------------------------------------------------------ */
@@ -206,6 +313,16 @@ static void emit_depth(PsxPresentationTriangle* out, const Tri* t) {
     out->flags |= t->depth;
     s_pv.depth++;
 }
+/* Screen fades. A game fades the picture with a full-screen flat untextured semi-transparent quad whose grey changes by
+ * one step per game frame. The in-betweens drew the newer frame's grey, so the picture moved in steps at the game's
+ * frame rate. With smooth fades on, such an overlay present in both game frames at the same place takes the grey between
+ * the two. An overlay is a flat untextured semi-transparent quad or rectangle without projection that covers at least
+ * half of the display; it pairs with the older frame's overlay of the same list, kind, blend mode and screen corners.
+ * One the older frame lacks (the first frame of a fade, a one-frame flash) is drawn as the newer frame has it.
+ * Launcher option Screen fades (read_fades): auto is smooth, but the original steps when vertex correction is off. */
+static int fade_same(const Tri* a, const Tri* b) {
+    return same_list(a, b) && a->kind == b->kind && a->m.semi == b->m.semi && fade_overlay(a) && same_place(a, b);
+}
 /* A screen fade's colour between the two frames. */
 static void fade_color(const Rec* old, const Rec* nw, uint32_t ti, double alpha, PsxPresentationTriangle* o) {
     s_fade.overlays++;
@@ -231,6 +348,60 @@ static void fade_color(const Rec* old, const Rec* nw, uint32_t ti, double alpha,
     s_fade.blended++;
     s_fade.last_old = q->rgb[0];
     s_fade.last_new = t->rgb[0];
+}
+static int s_persp; /* the session's perspective-correct texturing, read per in-between (render_pair) */
+/* Turn one original triangle, clip in homogeneous view space, then submit it with the original UVs and colors.
+ * The projection and scene depth use the same turned Z. A validated GTE SZ at the source adds only its
+ * quantization bias, interpolated across newly clipped edges. */
+static uint32_t spin_emit(const Spin* g, const Tri* t, PsxPresentationMaterial m, uint64_t texture, double alpha,
+                          int ox, int y, uint32_t identity, uint32_t n) {
+    ClipV in[3] = {0}, out[12];
+    float uv[3][2] = {{0}};
+    if (t->textured) {
+        m.texture_version = texture;
+        tri_limits(t, s_persp, &m, uv);
+        m.filter = tri_filter(t);
+    }
+    for (int k = 0; k < 3; k++) {
+        spin_turn(g, &t->p[k], alpha, &in[k].p);
+        in[k].u = uv[k][0];
+        in[k].v = uv[k][1];
+        in[k].how = 'L';
+        vertex_color(t, k, in[k].c);
+        const float bias = t->native_sz[k] - t->p[k].z;
+        if (t->native_sz[k] > 0 && t->native_sz[k] < UINT16_MAX && fabsf(bias) <= 1.0f)
+            in[k].sz_bias = bias;
+    }
+    const int dx = t->dx + ox, dy = t->dy + y;
+    int vertices = clip_near(in, fmaxf(t->near_z, 1.0f), out);
+    vertices = clip_box(out, vertices, dx, dy, m.clip[0] - 1.0, m.clip[2] + 2.0,
+                        m.clip[1] - 1.0, m.clip[3] + 2.0);
+    const int scene_depth = t->depth == PSX_PRESENTATION_SCENE_DEPTH;
+    for (int j = 1; j + 1 < vertices; j++) {
+        const ClipV* corners[3] = {&out[0], &out[j], &out[j + 1]};
+        PsxPresentationTriangle* triangle = &s_out_tri[n];
+        memset(triangle, 0, sizeof *triangle);
+        triangle->identity = identity;
+        triangle->resource = n;
+        triangle->flags = (s_persp ? 0 : PSX_PRESENTATION_AFFINE_UV) | presentation_mark(t);
+        for (int k = 0; k < 3; k++) {
+            const ClipV* a = corners[k];
+            PsxPresentationDrawVertex* v = &triangle->vertices[k];
+            v->x = a->p.x / a->p.z + dx;
+            v->y = a->p.y / a->p.z + dy;
+            v->reciprocal_z = 1.0f / a->p.z;
+            v->depth = scene_depth ? fmaxf(1.0f, a->p.z + a->sz_bias) : a->p.z;
+            v->uv[0] = a->u;
+            v->uv[1] = a->v;
+            memcpy(v->color, a->c, sizeof a->c);
+            v->color[3] = 1.0f;
+        }
+        emit_depth(triangle, t);
+        s_out_fix[n] = 0;
+        SCENE_NOTE_OUT(n);
+        s_out_mat[n++] = m;
+    }
+    return n;
 }
 /* A near spinning part's original polygon (its packet's source, or the anchor itself), turned: spin_emit. */
 static uint32_t spin_emit_source(const Spin* spin, const Tri* anchor, const SubSource* source,

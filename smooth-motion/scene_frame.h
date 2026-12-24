@@ -7,6 +7,7 @@
  *           depth, native_sz, near_z, affine, world, gpu_clip, sat, far, gx, gy, ux, uy, drawn, tracked, band, sx, sy, p,
  *           tok, u, v, rgb, grp, rx, ry, ru, rv.
  *   Rec     a frame. Used here: ntris, ax, ay, main_list, staged, tris, key, val, amb, gx, gy, odx, ody, dv.
+ *   SCENE_NOTE_OVERWRITTEN()  a port's debug count of the texture areas filled_by finds overwritten, or ((void)0).
  * A game adds its own members. After the include the port defines new_tri (declared below).
  * scene_pair.h (part 3) holds the functions that call more of the port's own. */
 #ifndef SMOOTH_MOTION_SCENE_FRAME_H
@@ -186,6 +187,36 @@ static int rect_hit(const int a[4], int x, int y, int w, int h) {
 }
 static int rect_in(const int a[4], int x, int y, int w, int h) {
     return a[0] >= x && a[2] < x + w && a[1] >= y && a[3] < y + h;
+}
+/* The frame's VRAM copies (GP0 0x80), in command order; at: triangles recorded before it. See filled_by. */
+#define VCOPY_CAP 64
+typedef struct { int16_t sx, sy, dx, dy, w, h; uint32_t at; uint8_t list; uint16_t pkt; } VCopy;
+static VCopy s_vcopy[VCOPY_CAP];
+static uint32_t s_nvcopy;
+/* Textures a later copy of the same frame overwrites. A game can copy each character's face into one shared place right
+ * before drawing that character. The in-betweens sample the VRAM snapshot taken at the frame's end, which holds only
+ * the last copy: every other character drew with that one's face, in the in-betweens only. A textured polygon whose
+ * texels or CLUT a later copy overwrites samples instead the source of the copy that filled them before it was drawn:
+ * the same words, unchanged in the snapshot as long as no later copy writes there. Otherwise it is left as it was (the
+ * port's retarget). */
+/* The copy that wrote area a (inclusive x0 y0 x1 y1) last before triangle i, if a later one overwrites it and the
+ * earlier one wrote all of it from a source no later copy touches; -1: not overwritten, -2: overwritten, kept. */
+static int filled_by(uint32_t i, const int a[4]) {
+    int later = 0, last = -1;
+    for (uint32_t c = 0; c < s_nvcopy; c++) {
+        const VCopy* v = &s_vcopy[c];
+        if (!rect_hit(a, v->dx, v->dy, v->w, v->h)) continue;
+        if (v->at > i) later = 1;
+        else last = (int)c;
+    }
+    if (!later) return -1;
+    SCENE_NOTE_OVERWRITTEN();
+    if (last < 0 || !rect_in(a, s_vcopy[last].dx, s_vcopy[last].dy, s_vcopy[last].w, s_vcopy[last].h)) return -2;
+    const VCopy* f = &s_vcopy[last];
+    const int src[4] = {a[0] + f->sx - f->dx, a[1] + f->sy - f->dy, a[2] + f->sx - f->dx, a[3] + f->sy - f->dy};
+    for (uint32_t c = (uint32_t)last + 1; c < s_nvcopy; c++)
+        if (rect_hit(src, s_vcopy[c].dx, s_vcopy[c].dy, s_vcopy[c].w, s_vcopy[c].h)) return -2;
+    return last;
 }
 
 /* ------------------------------------------------------------------------------------------------------------ */
