@@ -1,0 +1,6 @@
+# The kit scripts run in Git Bash on Windows too: LF everywhere (the Build_From_Disc.cmd template is written with
+# CRLF by port_env.sh when the kit is made).
+*.sh text eol=lf
+*.py text eol=lf
+*.in text eol=lf
+*.yml text eol=lf

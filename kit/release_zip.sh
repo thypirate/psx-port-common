@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# Build the Windows zip for playtesting on this machine. It is never published: it holds the game's code translated
+# to C and compiled, so releases ship only the build kits (.github/workflows/release.yml, docs/RELEASING.md), which
+# players build from their own disc. Shared by every port that makes local playtest zips (port-common/kit/); the
+# port's values come from its packaging/port.env.
+#
+#   scripts/release_zip.sh [--test-build] [--allow-dirty] [--no-smoke] [--build-dir DIR] [--root DIR]
+#
+# Run on the Windows machine that has the disc and BIOS (disc/, bios/) and a configured PGXP build (CLAUDE.md
+# "Windows build"; default build dir packaging/port.env LOCAL_BUILD_DIR, build-win if unset). The version is the VERSION file's (docs/RELEASING.md,
+# "Versions"); the build carries it (PSX_GAME_VERSION, VERSION.txt).
+# Steps:
+#   1. refuse uncommitted changes to tracked files and untracked files in what gets built or packaged
+#      (src/, mods/, packaging/, shaders/): a playtest zip names one commit (--allow-dirty for a local experiment)
+#   2. build, then the boot smoke test (scripts/smoke_boot.py; --no-smoke skips it)
+#   3. package with scripts/package_windows.sh into dist/<PRODUCT>-vX.Y.Z-windows-x64.zip (it refuses an exe
+#      that links a recompiled retail BIOS, or holds bytes of the disc or a retail BIOS: port-common/tools/audit_exe.py)
+#   4. audit the zip: no disc image, memory card, save state or BIOS other than the bundled OpenBIOS
+#   5. write the .sha256
+# --test-build names the zip <PRODUCT>-vX.Y.Z-<sha>-windows-x64.zip (scripts/test_build.sh, after every push).
+# --root DIR builds and packages another checkout of this repo (the clean worktree scripts/test_build.sh uses).
+#
+# CI cannot make this zip: it never has the disc, and code generated from it is never committed. The zip holds
+# the recompiled game code; no disc data or retail BIOS is included. Keep it on this machine.
+set -euo pipefail
+# The port: this file is <port>/port-common/kit/release_zip.sh (a logical path: a junction stays unresolved).
+SELF="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$SELF/../.." && pwd)"
+# shellcheck source=port_env.sh
+source "$SELF/port_env.sh"
+port_env_load "$ROOT" || exit 1
+
+ALLOW_DIRTY=0 SMOKE=1 TEST_BUILD=0 BUILD="$PORT_LOCAL_BUILD_DIR"
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --publish|--latest)
+            echo "$1: the Windows zip is no longer published (it holds the game's code, compiled). Releases are the" >&2
+            echo "build kits: docs/RELEASING.md, section \"Publish\"." >&2
+            exit 2 ;;
+        --allow-dirty) ALLOW_DIRTY=1 ;;
+        --no-smoke) SMOKE=0 ;;
+        --test-build) TEST_BUILD=1 ;;
+        --build-dir) BUILD="$2"; shift ;;
+        --root) ROOT="$(cd "$2" && pwd)"; shift ;;
+        *) echo "unknown argument: $1" >&2; exit 2 ;;
+    esac
+    shift
+done
+cd "$ROOT"
+
+HEAD_SHA="$(git rev-parse HEAD)"
+SHORT="$(git rev-parse --short=7 HEAD)"
+VERSION="$(tr -d '[:space:]' < VERSION)"   # the only version source (docs/RELEASING.md, "Versions")
+NAME="$PORT_PRODUCT-v$VERSION-windows-x64"
+[[ $TEST_BUILD == 1 ]] && NAME="$PORT_PRODUCT-v$VERSION-$SHORT-windows-x64"
+ZIP="dist/$NAME.zip"
+
+# 1. Committed work only.
+dirty="$(git status --porcelain --untracked-files=all -- . ':(exclude)'"$PORT_PRODUCT"'-*' |
+    grep -E '^( ?[MADRCU]|[MADRCU] )|^\?\? (src|mods|packaging|shaders)/' || true)"
+sub="$(git -C psxrecomp status --porcelain --untracked-files=no)"
+if [[ -n "$dirty$sub" ]]; then
+    if [[ $ALLOW_DIRTY == 0 ]]; then
+        echo "uncommitted changes (commit them, or --allow-dirty for a local test zip):" >&2
+        [[ -n "$dirty" ]] && echo "$dirty" >&2
+        [[ -n "$sub" ]] && { echo "psxrecomp/:"; echo "$sub"; } >&2
+        exit 1
+    fi
+    echo "warning: packaging uncommitted changes (test zip only)" >&2
+fi
+
+# 2. Build and smoke test. The toolchain pack puts its own clang, cmake and python first on PATH.
+# RETCOMM_TOOLCHAIN_DIR may name the pack itself (as its env.sh sets it) or the toolchains folder above it.
+PACK="$HOME/.local/share/retcomm/toolchains/cmake-clang-v1/latest/env.sh"
+for _d in "${RETCOMM_TOOLCHAIN_DIR:-}" "${RETCOMM_TOOLCHAIN_DIR:-}/cmake-clang-v1/latest"; do
+    [[ -n "${RETCOMM_TOOLCHAIN_DIR:-}" && -f "$_d/env.sh" ]] && { PACK="$_d/env.sh"; break; }
+done
+# shellcheck disable=SC1090
+[[ -f "$PACK" ]] && source "$PACK"
+# The build carries the version (only psx_lobby_client.c sees the define, so this recompiles one file).
+cmake -S . -B "$BUILD" -DPSX_GAME_VERSION="$VERSION" >/dev/null
+cmake --build "$BUILD"
+# A port with a second disc (packaging/port.env DISC2_CUE): both discs in the build's game.toml ([game] discs). Every
+# build re-stages game.toml without them, and without the roster the disc change and Disc 2 save states fail. The
+# paths are this machine's; the zip stays here.
+if [[ -n "${PORT_DISC2_CUE:-}" ]]; then
+    D1="$ROOT/disc/$PORT_DISC_CUE" D2="$ROOT/disc/$PORT_DISC2_CUE"
+    if [[ -f "$D1" && -f "$D2" ]]; then
+        python -I psxrecomp/tools/new_project_layout/update_disc_set.py --game-toml "$BUILD/game.toml" \
+            "$(cygpath -w "$D1")" "$(cygpath -w "$D2")" >/dev/null
+    else
+        echo "warning: no Disc 2 in disc/: the zip knows Disc 1 only" >&2
+    fi
+fi
+if [[ $SMOKE == 1 ]]; then
+    PY="python"
+    [[ -x build-win-tools/venv/Scripts/python.exe ]] && PY="build-win-tools/venv/Scripts/python.exe"
+    # No sound from test runs (the SDL dummy audio driver), whatever the smoke script version.
+    smoke="$(SDL_AUDIO_DRIVER=dummy SDL_AUDIODRIVER=dummy "$PY" -I scripts/smoke_boot.py --exe "$BUILD/$PORT_EXE_NAME.exe" | tail -1)"
+    echo "$smoke"
+    if [[ "$smoke" != *PASS* ]]; then echo "smoke test failed" >&2; exit 1; fi
+fi
+
+# 3. Package.
+mkdir -p dist
+rm -f "$ZIP" "$ZIP.sha256"
+env "${PORT_ENV_PREFIX}_VERSION=$VERSION+$SHORT" bash port-common/kit/package_windows.sh "$BUILD" "dist/$NAME" "$ZIP"
+
+# 4. Audit.
+list="$(unzip -Z1 "$ZIP")"
+bad="$(grep -iE '\.(cue|iso|img|chd|ccd|sub|mcd|mcr|pst|psxrpl)$|(^|/)(disc|saves|generated)/|(^|/)SCPH[^/]*$' <<< "$list" || true)"
+bad+="$(grep -iE '\.bin$' <<< "$list" | grep -vE '(^|/)bios/openbios\.bin$' || true)"
+if [[ -n "$bad" ]]; then
+    echo "the zip holds files that must not ship:" >&2; echo "$bad" >&2; exit 1
+fi
+untracked="$(for f in packaging/windows/*; do git ls-files --error-unmatch "$f" >/dev/null 2>&1 || echo "$f"; done)"
+if [[ -n "$untracked" && $ALLOW_DIRTY == 0 ]]; then
+    echo "untracked packaging files would ship:" >&2; echo "$untracked" >&2; exit 1
+fi
+
+# 5. Checksum.
+(cd dist && sha256sum "$NAME.zip" > "$NAME.zip.sha256")
+echo "built $ZIP ($(du -h "$ZIP" | cut -f1))"
+cat "dist/$NAME.zip.sha256"

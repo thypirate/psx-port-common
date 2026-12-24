@@ -30,6 +30,10 @@ tools/sf_manifests.py     writes a port's manifests from the templates and its v
 tools/audit_exe.py        release check: the built exe holds no run of bytes from the player's disc or a retail BIOS
 tools/smoke_boot.py       headless, muted boot test over the debug server (pinned copy of the ps1-recomp skill's)
 tools/check_skills_sync.py  fails when a pinned copy differs from the skill's script
+kit/                      the release-kit pipeline: kit packaging, setup launcher, kit cache, release checks, player
+                          script templates, local playtest zip (kit/README.md); each port keeps packaging/port.env
+.github/workflows/kit-release.yml        reusable workflow: build, verify and publish a port's build kits
+.github/workflows/kit-check-release.yml  reusable workflow: check a port's published release
 ```
 
 The `.pfx` format and the shader header are described in the framework's `docs/POST_EFFECTS.md` (PSXRecomp).
