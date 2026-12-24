@@ -1,0 +1,22 @@
+format_version = 5
+id = "sf{{n}}.enhancement.near-clip"
+version = "1.0.0"
+name = "Near Wall Drawing"
+author = "{{author}}"
+description = "{{description}}"
+resolver = "declarative"
+save_compatibility = "shared"
+
+[[target]]
+game_id = "{{game_id}}"
+
+[[feature]]
+id = "near-clip"
+name = "Near Wall Drawing"
+description = "{{feature_description}}"
+group = "{{feature_group}}"
+default_enabled = true
+
+[[plugin]]
+feature = "near-clip"
+id = "sf{{n}}.near-clip"

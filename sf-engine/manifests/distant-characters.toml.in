@@ -1,0 +1,31 @@
+format_version = 5
+id = "sf{{n}}.enhancement.{{package}}"
+version = "1.0.0"
+name = "Distant Characters"
+author = "{{author}}"
+description = "Draws distant characters with their full model, so they no longer change shape as they come closer. The level's scenery keeps the original draw distance. SF{{n}}_FULL_MODELS=0/1 overrides it for a test run."
+resolver = "declarative"
+save_compatibility = "shared"
+
+[[target]]
+game_id = "{{game_id}}"
+
+[[feature]]
+id = "{{feature_id}}"
+name = "Distant Characters"
+description = "Which model distant characters use. The level's scenery, characters and objects keep the original draw distance."
+group = "{{group}}"
+default_enabled = true
+
+[[option]]
+feature = "{{feature_id}}"
+id = "full_models"
+label = "Distant characters: full model"
+description = "Draws characters far from the camera with the same model as up close. The PS1 switched them to a simpler model past a set distance, which also made them change shape and shading as they came closer. Off gives the original."
+group = "{{group}}"
+type = "boolean"
+default = "true"
+
+[[plugin]]
+feature = "{{feature_id}}"
+id = "sf{{n}}.{{package}}"

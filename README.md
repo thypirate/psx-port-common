@@ -18,6 +18,15 @@ shaders/                  the post-effect presets the ports ship
   polish.glsl             the shader polish.pfx runs (polish_all.glsl: polish_all.pfx's)
   looks.glsl              the shader of the colour presets (vivid, cinematic, crisp)
 cmake/stage_shaders.cmake stages shaders/ where a port's game reads them, the port's own files winning
+sf-engine/                Syphon Filter engine enhancements shared by the SF1, SF2 and SF3 ports (C, MIT)
+  sf_character_geometry.* characters drawn with sub-pixel geometry correction, without holes (SF1, SF2, SF3)
+  sf_widescreen.*         the renderer's screen-edge tests widened by the wide view's margin (SF1, SF2, SF3)
+  sf_near_clip.*          world polygons passing behind the camera drawn instead of dropped (SF1, SF2)
+  sf_mouse_aim.*          relative mouse aim (SF2, SF3)
+  sf_right_stick_camera.* right-stick orbit of the follow camera (SF2, SF3)
+  manifests/              mod manifest templates of those modules (and distant characters), defaults.toml
+cmake/sf_engine.cmake     adds sf-engine modules to a port's executable
+tools/sf_manifests.py     writes a port's manifests from the templates and its values; --check fails on drift
 tools/audit_exe.py        release check: the built exe holds no run of bytes from the player's disc or a retail BIOS
 tools/smoke_boot.py       headless, muted boot test over the debug server (pinned copy of the ps1-recomp skill's)
 tools/check_skills_sync.py  fails when a pinned copy differs from the skill's script
@@ -53,6 +62,36 @@ The same steps as a script, for packaging:
 ```sh
 cmake -DPSX_SHADERS_DEST=<dir> -DPSX_PORT_SHADERS=<port>/shaders -P port-common/cmake/stage_shaders.cmake
 cmake -DPSX_GAME_ROOT=<port> -P port-common/cmake/stage_shaders.cmake
+```
+
+## Syphon Filter engine modules
+
+Each module in `sf-engine/` takes a table of one game's values: hook sites (address and the instruction word
+expected there), registers, struct offsets, RAM addresses, option and test-variable names. The tables and their
+evidence notes live in the ports (`src/sfN_<module>.c`), never here; a port's file is its table and one call:
+
+```c
+#include "mod_plugins.h"
+#include "sf_widescreen.h"
+static const sf_widescreen_config k_cfg = { .id = "sfN.widescreen", /* ... */ };
+PSX_MOD_CONSTRUCTOR(sfN_register_widescreen) { sf_widescreen_register(&k_cfg); }
+```
+
+```cmake
+include("${CMAKE_CURRENT_SOURCE_DIR}/port-common/cmake/sf_engine.cmake")
+psx_port_add_sf_engine(psx-runtime character_geometry widescreen)
+```
+
+The modules call only the PSXRecomp runtime's public headers (`mod_plugins.h`, `cpu_state.h`, `gpu.h`, `pgxp.h`).
+A game whose copy of a module is a different design keeps its own source in the port (SF1's mouse aim and right-stick
+camera, SF3's near clip, each game's distant characters).
+
+Their mod manifests come from `sf-engine/manifests/<module>.toml.in` with the port's values in
+`mods/preloaded/sf_engine_manifests.toml`; the port commits the generated files:
+
+```sh
+python3 port-common/tools/sf_manifests.py --port .           # write mods/preloaded/packages/sfN.enhancement.*
+python3 port-common/tools/sf_manifests.py --port . --check   # exit 1 when a committed manifest differs
 ```
 
 ## Tools
