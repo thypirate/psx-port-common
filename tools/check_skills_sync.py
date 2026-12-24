@@ -16,6 +16,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 # Copy here -> its source in the skills repository.
 SYNCED = {
+    "tools/audit_release.py": "skills/ps1-recomp/scripts/audit_release.py",
     "tools/smoke_boot.py": "skills/ps1-recomp/scripts/smoke_boot.py",
 }
 

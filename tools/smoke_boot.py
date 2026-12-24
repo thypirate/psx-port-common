@@ -25,7 +25,8 @@ The verdict has two parts, both printed and written to <out>/result.json:
   20, ends the run early as "stalled" instead of waiting out --seconds), every --press was sent and accepted (a reply without
   "ok": true is a rejected press), every --expect NAME=VALUE held for --consecutive samples in a row (default 2;
   one sighting is not enough, a double-buffer pointer passes that), and every --expect-final NAME=VALUE held in the
-  last --consecutive samples. The output says at which sample each expect was first met.
+  last --consecutive samples. The output gives each expect's first matching streak and the age of the last
+  sample at stop time. A deadline does not add a sample. Watch names must be unique and cannot be t, frame or shot.
   An expect may compare (NAME>=VALUE, NAME<=VALUE, NAME!=VALUE) and may join conditions with commas that must all
   hold in the same sample: --expect "step=22,count>=20" (a start-up sequence that is over and a loop that has run).
   With --max-seconds, --seconds is the shortest run: if an --expect is not met by then (a slow, loaded PC runs fewer
@@ -37,7 +38,7 @@ quit. --strict (release smoke tests) requires those and at least one --expect-fi
 result.json names the completion reason (until_frame, deadline, stalled, runtime_exited, no_debug_server,
 no_frame_number),
 the last sampled frame, the exit code, whether the runtime had to be terminated, the rejected presses and the run
-report's freshness (fresh, stale, missing). --log-grep TEXT copies the runtime.log lines that hold TEXT into it (the
+report's freshness (fresh, stale, missing, invalid). --log-grep TEXT copies matching runtime.log lines into it (the
 BIOS path a run took, say).
 
 After "quit" the runtime gets --quit-wait seconds (default 15) to exit before it is terminated. On a loaded PC (a test
@@ -53,7 +54,6 @@ script contains no game data. Never point --out at a committed folder: screensho
 import argparse
 import json
 import os
-import shutil
 import socket
 import subprocess
 import sys
@@ -172,14 +172,13 @@ def current_frame(client):
     return None
 
 
-def first_run(samples, conds, n):
-    """Index of the first sample that starts n consecutive samples where every condition holds, or None."""
-    run = 0
-    for i, s in enumerate(samples):
-        run = run + 1 if holds(s, conds) else 0
-        if run >= n:
-            return i - n + 1
-    return None
+def report_snapshot(path):
+    """Keep the bytes too so a rewritten report on a coarse timestamp filesystem can still be recognized."""
+    try:
+        stat = path.stat()
+        return stat.st_ino, stat.st_mtime_ns, path.read_bytes()
+    except FileNotFoundError:
+        return None
 
 
 def connect(port, proc, deadline):
@@ -272,6 +271,10 @@ def main(argv=None):
     a = ap.parse_args(argv)
 
     watch = dict(a.watch)
+    if len(watch) != len(a.watch):
+        ap.error("each --watch name must be unique")
+    if any(not name.strip() or name in {"frame", "shot", "t"} for name in watch):
+        ap.error("--watch needs a nonempty name other than frame, shot or t")
     for _, conds in a.expect + a.expect_final:
         for name, _, _ in conds:
             if name not in watch:
@@ -300,11 +303,17 @@ def main(argv=None):
     for kv in a.env:
         k, _, v = kv.partition("=")
         env[k] = v
+    report = exe.parent / "psx_last_run_report.json"
+    previous = report_snapshot(report)
     log = (out / "runtime.log").open("w")
-    t0 = time.time()
     proc = subprocess.Popen(cmd, cwd=exe.parent, stdout=log, stderr=subprocess.STDOUT, env=env)
     samples, presses, rejected = [], sorted(a.press), []
     completion, last_frame, forced, client = None, None, False, None
+    last_sample_at = None
+    n = max(1, a.consecutive)
+    expectations = dict(a.expect)
+    first = dict.fromkeys(expectations)
+    streak = dict.fromkeys(expectations, 0)
     try:
         client = connect(a.port, proc, time.time() + 30)
         if client is None:
@@ -323,11 +332,10 @@ def main(argv=None):
         next_t, next_f = start, 0
         moved_at, moved_frame = start, None
         extended = False
-        n_expect = max(1, a.consecutive)
         while True:
             now = time.time()
             if now - start >= a.seconds:
-                unmet = [label for label, conds in a.expect if first_run(samples, conds, n_expect) is None]
+                unmet = [label for label, index in first.items() if index is None]
                 if not a.max_seconds or not unmet or now - start >= a.max_seconds:
                     completion = "deadline"
                     break
@@ -369,6 +377,12 @@ def main(argv=None):
                     shot = out / f"sample_{len(samples):03d}.png"
                     row["shot"] = client.call("screenshot_file", path=str(shot)).get("ok")
                 samples.append(row)
+                last_sample_at = now
+                for label, conds in expectations.items():
+                    if first[label] is None:
+                        streak[label] = streak[label] + 1 if holds(row, conds) else 0
+                        if streak[label] == n:
+                            first[label] = len(samples) - n
                 print(json.dumps(row))
                 next_t = now + a.interval
                 if a.every_frames and frame is not None:
@@ -393,14 +407,21 @@ def main(argv=None):
         log.close()
         (out / "samples.json").write_text(json.dumps(samples, indent=1))
 
-    report = exe.parent / "psx_last_run_report.json"
+    current = report_snapshot(report)
     rep, freshness = {}, "missing"
-    if report.exists():
+    if current is not None:
         freshness = "stale"
-        if report.stat().st_mtime >= t0 - 1:  # not a report left by an earlier run
-            freshness = "fresh"
-            shutil.copy(report, out / "psx_last_run_report.json")
-            rep = json.loads(report.read_text(errors="replace"))
+        if current != previous:
+            if out != report.parent:
+                (out / report.name).write_bytes(current[2])
+            try:
+                rep = json.loads(current[2])
+                if not isinstance(rep, dict):
+                    raise ValueError("expected an object")
+                freshness = "fresh"
+            except ValueError as e:
+                print(f"Invalid runtime report: {e}", file=sys.stderr)
+                rep, freshness = {}, "invalid"
     frames = [s["frame"] for s in samples if isinstance(s.get("frame"), int)]
 
     live = {"stayed_up": completion in ("deadline", "until_frame", "stalled")}
@@ -409,10 +430,12 @@ def main(argv=None):
     if len(frames) >= 2:
         live["frames_advanced"] = frames[-1] > frames[0]
     else:  # no sampled frame numbers: weaker evidence, named as such
-        live["frames_advanced(report only)"] = (rep.get("frame") or 0) > 0
+        live["frames_advanced(report only)"] = isinstance(rep.get("frame"), int) and rep["frame"] > 0
     live["exit_code_0"] = proc.returncode == 0
     live["exited_without_terminate"] = not forced
-    live["report_not_stale"] = freshness != "stale"  # a stale report: this runtime writes one, but not this time
+    live["report_not_stale"] = freshness != "stale"
+    if freshness == "invalid":
+        live["report_valid"] = False
     clean = a.strict or a.clean_quit
     if rep or clean:
         allowed = ("tcp_quit",) if clean else (None, "tcp_quit")
@@ -426,11 +449,7 @@ def main(argv=None):
     if a.press:
         goal["all_presses_sent"] = not presses
         goal["presses_accepted"] = not rejected
-    n = max(1, a.consecutive)
-    first = {}
-    for label, conds in a.expect:
-        i = first_run(samples, conds, n)
-        first[label] = i
+    for label, i in first.items():
         goal[f"{label} x{n}"] = i is not None
     for label, conds in a.expect_final:
         tail = samples[-n:]
@@ -450,6 +469,7 @@ def main(argv=None):
         "rejected_presses": rejected, "unsent_presses": [{"asked": p[0], "press": f"{p[1]:#06x}"} for p in presses],
         "report": freshness, "report_frame": rep.get("frame"), "report_exit_origin": rep.get("exit_origin"),
         "first_met_at_sample": first, "samples": len(samples), "strict": a.strict,
+        "last_sample_age_seconds": round(now - last_sample_at, 3) if last_sample_at is not None else None,
         "seen": {k: sorted({s.get(k) for s in samples}, key=str) for k in watch},
         "log": log_lines,
     }
