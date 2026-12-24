@@ -16,7 +16,10 @@ copied verbatim).
 Runs any binary may share by chance are ignored: those with fewer than 12 distinct byte values (zero fill,
 sparse tables) and those whose bytes follow a repeating step with a period of 8 or less, give or take 6 breaks
 (padding, counting tables like 00 01 00 02 00 03, digit strings). Together they set aside about 7% of the boot
-EXE's 32-byte code runs, so any copied block of code longer than a few dozen bytes is still caught. Exit status 0: clean; 1: shared
+EXE's 32-byte code runs, so any copied block of code longer than a few dozen bytes is still caught. Exe runs that lie
+at least half inside a standard public table are ignored too: the CRC-32 table (polynomial 0xEDB88320, 256 32-bit
+entries) is in zlib and the other libraries a build links, and a game that checks its data with CRC-32 holds the same
+1 KiB. The tool computes the table itself; it is a property of the polynomial, not data from any game. Exit status 0: clean; 1: shared
 runs found, listed with exe offsets and disc files; 2: bad input. Needs numpy 2 (a port's build-win-tools/venv
 has it). The disc is untrusted data: run with -I.
 
@@ -87,14 +90,42 @@ def trivial(b, n, w):
     return out
 
 
-def chunks(data, w, filtered):
+def chunks(data, w, filtered, skip=None):
     for start in range(0, max(len(data) - w + 1, 0), CHUNK):
         n = min(CHUNK, len(data) - w + 1 - start)
         b = data[start:start + n + w - 1]
         h = window_hashes(b, n, w)
         if filtered:
             h[trivial(b, n, w)] = 0
+        if skip is not None:
+            h[skip[start:start + n]] = 0
         yield start, h
+
+
+def public_tables():
+    """Standard tables that libraries hold, computed here: the CRC-32 table (reflected polynomial 0xEDB88320), in both
+    byte orders."""
+    t = []
+    for i in range(256):
+        c = i
+        for _ in range(8):
+            c = (c >> 1) ^ 0xEDB88320 if c & 1 else c >> 1
+        t.append(c)
+    return [struct.pack("<256I", *t), struct.pack(">256I", *t)]
+
+
+def public_table_windows(exe, w):
+    """True for the exe's windows that lie at least half inside a public table (public_tables())."""
+    skip = np.zeros(max(len(exe) - w + 1, 0), bool)
+    data = exe.tobytes()
+    for table in public_tables():
+        at = data.find(table)
+        while at >= 0:
+            # Window starts whose first w/2 bytes, or last w/2 bytes, are table bytes.
+            lo, hi = max(at - w // 2, 0), min(at + len(table) - w // 2 + 1, len(skip))
+            skip[lo:hi] = True
+            at = data.find(table, at + 1)
+    return skip
 
 
 def iso_files(sectors):
@@ -208,7 +239,8 @@ def main():
         return f"disc LBA {lba} +0x{off % USER:x}"
 
     exe = np.fromfile(a.exe, np.uint8)
-    index = np.concatenate([h[h != 0] for _, h in chunks(exe, w, True)])
+    skip = public_table_windows(exe, w)
+    index = np.concatenate([h[h != 0] for _, h in chunks(exe, w, True, skip)])
     index.sort()
     if not len(index):
         index = np.array([0], U)  # nothing to look for; hash 0 never occurs
@@ -228,14 +260,15 @@ def main():
             pos = np.minimum(np.searchsorted(index, hc), len(index) - 1)
             for i in cand[index[pos] == hc]:
                 first.setdefault(int(h[i]), (si, start + int(i)))
-    print(f"{a.exe}: {len(exe)} bytes, {len(index)} non-trivial {w}-byte runs; compared with "
+    print(f"{a.exe}: {len(exe)} bytes, {len(index)} non-trivial {w}-byte runs ({int(skip.sum())} in public tables set"
+          " aside); compared with "
           + ", ".join(f"{name} ({len(d)} bytes)" for name, d in sources))
 
     # Hash matches are candidates; confirm byte for byte and merge overlapping exe windows into runs.
     shared = []
     if first:
         wanted = np.array(sorted(first), U)
-        for start, h in chunks(exe, w, True):
+        for start, h in chunks(exe, w, True, skip):
             for i in np.flatnonzero(np.isin(h, wanted)):
                 e = start + int(i)
                 si, off = first[int(h[i])]

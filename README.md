@@ -102,7 +102,8 @@ written in them.
 - `tools/audit_exe.py <exe> --disc <data track .bin> [--against bios/<file>] [--aot aot/overlays.json]`: every
   32-byte run of the exe is compared with the disc's data (and the unpacked game code, for a port whose code is
   packed, using the framework's own decoder from the port's `psxrecomp/`). A port's packaging script runs it with
-  `python -I` and numpy 2. Exit 0 clean, 1 shared runs, 2 bad input.
+  `python -I` and numpy 2. Exit 0 clean, 1 shared runs, 2 bad input. Runs that lie mostly inside a standard public
+  table the tool computes itself (the CRC-32 table, which zlib-style libraries in the exe also hold) are set aside.
 - `tools/smoke_boot.py`: the source is the `ps1-recomp` skill (github.com/thypirate/psx-recomp-skills,
   `skills/ps1-recomp/scripts/smoke_boot.py`); this is a pinned copy, so a port runs it without a skills checkout.
   Each port has a small `scripts/smoke_boot.py` of its own that passes its game's values (runtime, disc, watch
