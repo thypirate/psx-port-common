@@ -18,6 +18,9 @@ shaders/                  the post-effect presets the ports ship
   polish.glsl             the shader polish.pfx runs (polish_all.glsl: polish_all.pfx's)
   looks.glsl              the shader of the colour presets (vivid, cinematic, crisp)
 cmake/stage_shaders.cmake stages shaders/ where a port's game reads them, the port's own files winning
+tools/audit_exe.py        release check: the built exe holds no run of bytes from the player's disc or a retail BIOS
+tools/smoke_boot.py       headless, muted boot test over the debug server (pinned copy of the ps1-recomp skill's)
+tools/check_skills_sync.py  fails when a pinned copy differs from the skill's script
 ```
 
 The `.pfx` format and the shader header are described in the framework's `docs/POST_EFFECTS.md` (PSXRecomp).
@@ -51,6 +54,23 @@ The same steps as a script, for packaging:
 cmake -DPSX_SHADERS_DEST=<dir> -DPSX_PORT_SHADERS=<port>/shaders -P port-common/cmake/stage_shaders.cmake
 cmake -DPSX_GAME_ROOT=<port> -P port-common/cmake/stage_shaders.cmake
 ```
+
+## Tools
+
+The tools take every game-specific value (paths, addresses, expected states) as arguments; nothing about a game is
+written in them.
+
+- `tools/audit_exe.py <exe> --disc <data track .bin> [--against bios/<file>] [--aot aot/overlays.json]`: every
+  32-byte run of the exe is compared with the disc's data (and the unpacked game code, for a port whose code is
+  packed, using the framework's own decoder from the port's `psxrecomp/`). A port's packaging script runs it with
+  `python -I` and numpy 2. Exit 0 clean, 1 shared runs, 2 bad input.
+- `tools/smoke_boot.py`: the source is the `ps1-recomp` skill (github.com/thypirate/psx-recomp-skills,
+  `skills/ps1-recomp/scripts/smoke_boot.py`); this is a pinned copy, so a port runs it without a skills checkout.
+  Each port has a small `scripts/smoke_boot.py` of its own that passes its game's values (runtime, disc, watch
+  addresses, the state that proves the boot) and loads this one. Never edit the copy here: change the skill, then
+  run `python -I tools/check_skills_sync.py <skills checkout> --update` and bump `port-common` in the ports.
+  `tools/check_skills_sync.py <skills checkout>` exits 1 when the copy has drifted (CI runs it against the skills
+  repository's `main`).
 
 ## License
 
