@@ -1,0 +1,31 @@
+# Default values of the manifest templates (<module>.toml.in), one table per module. A port's
+# mods/preloaded/sf_engine_manifests.toml overrides any of them; {{n}} is the game's number.
+# Generator: tools/sf_manifests.py.
+
+[character-geometry]
+weld_description = "Closes the thin slivers where separately drawn parts meet once vertex correction moves them off the PS1 pixel grid."
+weld_default = "true"
+
+[widescreen]
+description = "Wider 3D gameplay up to 21:9. Menus and briefings stay 4:3 and the HUD stays centred. SF{{n}}_WIDESCREEN=16:9, 21:9, 4:3 or fit overrides the option for a test run; SF{{n}}_SIDE_FILL=black, mirror, stretch or repeat overrides the side bars; SF{{n}}_MOVIE_FIT=full or original overrides the movie size."
+aspect_comment = "# Values are W_H, or \"fit\": start at 16:9 and follow the window from 4:3 up to 21:9. The plugin caps any request at 21:9."
+
+[near-clip]
+description = "Draws world polygons that pass behind the camera instead of dropping them or drawing them stretched, so walls and floors next to the camera do not vanish or tear. Needs the OpenGL renderer. SF{{n}}_NEAR_CLIP=0 turns it off for a test run."
+feature_description = "Walls and floors running past the camera stay drawn instead of disappearing or stretching."
+feature_group = "Video"
+
+[mouse-aim]
+description = "Aim with relative mouse motion in single-player gameplay. Click to capture. Press Escape to release. SF{{n}}_MOUSE_AIM=1 (or 0) overrides it for a test run."
+walk_turn_option = "[[option]]\nfeature = \"mouse-aim\"\nid = \"walk_turn\"\nlabel = \"Mouse turns Gabe while walking\"\ntype = \"boolean\"\ndefault = false\n"
+
+[right-stick-camera]
+description = "Orbit the follow camera with the right stick in single-player gameplay. Release the stick to return to the follow view. SF{{n}}_RIGHT_STICK_CAMERA=1 (or 0) overrides it for a test run."
+orbit_description = "Use the right stick to orbit the follow camera instead of steering the character. Works with Smooth rendering (PGXP vertex correction on); Faithful keeps the original controls."
+off_label = "Original controls"
+on_label = "Orbit in Smooth"
+
+[distant-characters]
+feature_id = "distant-characters"
+group = "Video"
+package = "distant-characters"

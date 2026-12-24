@@ -1,0 +1,63 @@
+format_version = 5
+id = "sf{{n}}.enhancement.mouse-aim"
+version = "1.0.0"
+name = "Mouse Aim"
+author = "{{author}}"
+description = "{{description}}"
+resolver = "declarative"
+save_compatibility = "shared"
+
+[[target]]
+game_id = "{{game_id}}"
+
+[[feature]]
+id = "mouse-aim"
+name = "Mouse Aim"
+group = "Gameplay"
+default_enabled = true
+
+[[option]]
+feature = "mouse-aim"
+id = "aim"
+label = "Mouse Aim"
+type = "choice"
+default = "off"
+
+[[option.choice]]
+value = "off"
+label = "Off"
+
+[[option.choice]]
+value = "on"
+label = "On"
+
+[[option]]
+feature = "mouse-aim"
+id = "sensitivity"
+label = "Mouse sensitivity"
+type = "choice"
+default = "normal"
+
+[[option.choice]]
+value = "slow"
+label = "Slow"
+
+[[option.choice]]
+value = "normal"
+label = "Normal"
+
+[[option.choice]]
+value = "fast"
+label = "Fast"
+
+[[option]]
+feature = "mouse-aim"
+id = "invert_y"
+label = "Invert mouse Y"
+type = "boolean"
+default = false
+
+{{walk_turn_option}}
+[[plugin]]
+feature = "mouse-aim"
+id = "sf{{n}}.mouse-aim"

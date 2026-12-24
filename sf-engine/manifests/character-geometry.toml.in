@@ -1,0 +1,65 @@
+format_version = 5
+id = "sf{{n}}.enhancement.character-geometry"
+version = "1.0.0"
+name = "Character Geometry"
+author = "{{author}}"
+description = "With PGXP vertex correction, chooses how characters are drawn and turns on precise culling, so characters get the same sub-pixel geometry as the world without holes in their faces. Test overrides: SF{{n}}_CHAR_GEOMETRY=corrected/original/anchor/smooth, SF{{n}}_CHAR_PGXP=1, SF{{n}}_CHAR_DEPTH=0/1, PSX_PGXP_WELD=0/1, PSX_PGXP_CULLING=0/1."
+resolver = "declarative"
+save_compatibility = "shared"
+
+[[target]]
+game_id = "{{game_id}}"
+
+[[feature]]
+id = "character-geometry"
+name = "Character Geometry"
+description = "How characters are drawn while the world is geometry-corrected. Has no effect while PGXP vertex correction is off."
+group = "Video"
+default_enabled = true
+
+[[option]]
+feature = "character-geometry"
+id = "mode"
+label = "Characters"
+description = "Corrected: the same sub-pixel geometry as the world, no pixel stepping. Original: the exact PS1 shape, which steps a pixel at a time. Anchored (experimental): the PS1 shape, gliding by sub-pixel steps. Smooth (experimental): corrected and slightly grown."
+group = "Video"
+type = "choice"
+default = "corrected"
+
+[[option.choice]]
+value = "corrected"
+label = "Corrected (default)"
+
+[[option.choice]]
+value = "original"
+label = "Original (PS1 shape)"
+
+[[option.choice]]
+value = "anchored"
+label = "Anchored (experimental)"
+
+[[option.choice]]
+value = "smooth"
+label = "Smooth (experimental)"
+
+[[option]]
+feature = "character-geometry"
+id = "weld"
+label = "Weld seams"
+description = "{{weld_description}}"
+group = "Video"
+type = "boolean"
+default = "{{weld_default}}"
+
+[[option]]
+feature = "character-geometry"
+id = "depth"
+label = "Character depth test"
+description = "Sorts characters' polygons, and the guns they hold, by depth instead of the PS1's coarse order: a pistol held in front of the thigh stays whole instead of half sinking into the leg and popping in and out (an artefact of the original game). The scenery keeps the PS1's drawing order. On by default; parts that pass through each other may differ from the PS1 by a pixel at their edges."
+group = "Video"
+type = "boolean"
+default = "true"
+
+[[plugin]]
+feature = "character-geometry"
+id = "sf{{n}}.character-geometry"
