@@ -1,13 +1,14 @@
-/* Smooth Motion scene core, part 2 of 2: triangles, frame records and in-between positions. Included by a port's Smooth
+/* Smooth Motion scene core, part 2 of 3: triangles, frame records and in-between positions. Included by a port's Smooth
  * Motion scene file (not compiled on its own), as scene_tags.h.
  *
  * What differs per game stays in the port's scene file, defined between the two includes:
  *   Deriv   how a subdivision corner was built. Used here: tok, par, w, homog.
  *   Tri     a triangle of a frame. Used here: m, dx, dy, ax, ay, proj, textured, list, kind, sub_source, skip, zero,
  *           depth, native_sz, near_z, affine, world, gpu_clip, sat, far, gx, gy, ux, uy, drawn, tracked, band, sx, sy, p,
- *           tok, u, v, rgb, grp.
+ *           tok, u, v, rgb, grp, rx, ry, ru, rv.
  *   Rec     a frame. Used here: ntris, ax, ay, main_list, staged, tris, key, val, amb, gx, gy, odx, ody, dv.
- * A game adds its own members. A function that calls one of the port's own functions is not here yet. */
+ * A game adds its own members. After the include the port defines new_tri (declared below).
+ * scene_pair.h (part 3) holds the functions that call more of the port's own. */
 #ifndef SMOOTH_MOTION_SCENE_FRAME_H
 #define SMOOTH_MOTION_SCENE_FRAME_H
 
@@ -30,6 +31,43 @@ static void clip_of(Tri* t) {
     t->m.clip[1] = (int16_t)(((s_e3 >> 10) & 0x1FF) - t->ay);
     t->m.clip[2] = (int16_t)((s_e4 & 0x3FF) - t->ax);
     t->m.clip[3] = (int16_t)(((s_e4 >> 10) & 0x1FF) - t->ay);
+}
+
+static Tri* new_tri(void); /* the port's: the next triangle of the frame being captured, NULL when it is full */
+/* A rectangle as two triangles. */
+static void rect_tris(int x, int y, int w, int h, int u0, int v0, uint32_t rgb, int tex, uint32_t cmd,
+                      uint16_t clut) {
+    for (int q = 0; q < 2; q++) {
+        Tri* t = new_tri();
+        if (!t) return;
+        const int xs[2][3] = {{x, x + w, x}, {x + w, x, x + w}}, ys[2][3] = {{y, y, y + h}, {y, y + h, y + h}};
+        for (int k = 0; k < 3; k++) {
+            t->sx[k] = (int16_t)xs[q][k];
+            t->sy[k] = (int16_t)ys[q][k];
+            t->rgb[k] = rgb & 0xFFFFFFu;
+            t->u[k] = (uint8_t)(u0 + (xs[q][k] - x)); /* wraps like the GPU; limits below */
+            t->v[k] = (uint8_t)(v0 + (ys[q][k] - y));
+        }
+        t->band = (uint8_t)(!tex ? 2 : 0); /* gp0_exec_mono_rect: widened when it covers the display */
+        t->rx = (int16_t)x;
+        t->ry = (int16_t)y;
+        t->ru = (int16_t)u0;
+        t->rv = (int16_t)v0;
+        if (tex) {
+            t->textured = 2; /* rect: limits from its own extent */
+            t->m.flags |= PSX_PRESENTATION_TEXTURED;
+            if (cmd & 1) t->m.flags |= PSX_PRESENTATION_RAW_TEXTURE;
+            t->m.texpage = (uint16_t)(s_e1 & 0x9FF);
+            t->m.clut_x = (uint16_t)((clut & 0x3F) * 16);
+            t->m.clut_y = (uint16_t)((clut >> 6) & 0x1FF);
+            const int lo_u = u0, hi_u = u0 + w - 1, lo_v = v0, hi_v = v0 + h - 1;
+            t->m.uv_limits[0] = (uint16_t)((lo_u >> 8) == (hi_u >> 8) ? (lo_u & 255) : 0);
+            t->m.uv_limits[2] = (uint16_t)((lo_u >> 8) == (hi_u >> 8) ? (hi_u & 255) : 255);
+            t->m.uv_limits[1] = (uint16_t)((lo_v >> 8) == (hi_v >> 8) ? (lo_v & 255) : 0);
+            t->m.uv_limits[3] = (uint16_t)((lo_v >> 8) == (hi_v >> 8) ? (hi_v & 255) : 255);
+        }
+        if (cmd & 2) t->m.semi = (int16_t)((s_e1 >> 5) & 3);
+    }
 }
 
 /* Where the GPU draws a projected vertex this frame: its PGXP position (character modes snap or shift it; the

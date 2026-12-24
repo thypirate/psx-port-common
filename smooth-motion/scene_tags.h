@@ -1,4 +1,4 @@
-/* Smooth Motion scene core, part 1 of 2: source tags. The part of a port's Smooth Motion scene file that is the same
+/* Smooth Motion scene core, part 1 of 3: source tags. The part of a port's Smooth Motion scene file that is the same
  * in every game, included by that file (not compiled on its own): static functions and the state they share, so the
  * compiler inlines them into the per-triangle code as before.
  *
