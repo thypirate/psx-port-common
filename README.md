@@ -29,6 +29,7 @@ cmake/sf_engine.cmake     adds sf-engine modules to a port's executable
 smooth-motion/            Smooth Motion (60 fps in-betweens): the part of the ports' scene files that is the same in every game
   scene_tags.h            source tags, vertex cache, subdivision sources
   scene_frame.h           drawn positions, frame maps, motion field, spinning parts, colours, depth and marks
+  scene_pair.h            pairing two frames, late triangles, screen fades: functions that call the port's own
 tools/sf_manifests.py     writes a port's manifests from the templates and its values; --check fails on drift
 tools/audit_exe.py        release check: the built exe holds no run of bytes from the player's disc or a retail BIOS
 tools/audit_release.py    package path and content checks, pinned from the ps1-recomp skill
@@ -116,10 +117,15 @@ typedef struct { uint64_t tok; P3 p; /* ... */ } SrcV;           /* this game's 
 #include "../port-common/smooth-motion/scene_tags.h"
 /* this game's Deriv, Tri and Rec */
 #include "../port-common/smooth-motion/scene_frame.h"
+/* new_tri, and later in the file: ClipV, s_pv, s_fade, SCENE_FADES_ENV */
+#include "../port-common/smooth-motion/scene_pair.h"
+/* the functions scene_pair.h declares */
 ```
 
 Each header names the record members it uses; a game adds its own. Hooks, addresses, options and functions that differ
-between games stay in the port. After a change, run `tools/smooth_gate.py` in every port that includes them.
+between games stay in the port. `scene_pair.h` declares the ones it calls (`pairable`, `old_vertex`, `clip_near` ...): a
+port defines each under that name, and one that is missing or has another signature does not build. After a change, run
+`tools/smooth_gate.py` in every port that includes them.
 
 ## Tools
 
