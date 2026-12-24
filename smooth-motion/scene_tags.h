@@ -5,6 +5,8 @@
  * What differs per game stays in the port's scene file, defined before the include:
  *   P3      typedef struct { float x, y, z; } P3;  a homogeneous projection (x/z, y/z in screen pixels)
  *   SrcV    a transformed source vertex. Used here: tok, p, nz, grp, sz, derived; a game adds its own members.
+ *   SCENE_TAG_CALL(v)  notes in SrcV v which renderer call made it, for a game that draws two views of one scene in a
+ *           frame and keeps them apart by the call; ((void)0) in a game that does not.
  * Hooks, addresses, options and the names of test variables are the port's too.
  * scene_frame.h (part 2) follows the port's frame record. */
 #ifndef SMOOTH_MOTION_SCENE_TAGS_H
@@ -15,6 +17,7 @@
 #include <string.h>
 #include "cpu_state.h"
 #include "mod_memory.h"
+#include "pgxp.h"
 
 /* Decided by the port at activation: the launcher's Frame rate option, or the port's test variable. */
 static int s_on;
@@ -91,6 +94,29 @@ static void trail_stage(const SrcV* v) {
     Trail* t = &s_trail[s_gen % BIND_AGES];
     if (t->gen != s_gen) { t->gen = s_gen; t->n = 0; }
     if (t->n < TRAIL_CAP) t->v[t->n++] = *v;
+}
+
+/* Every vertex the renderers transform this frame, drawn or not (back-face culled, clipped, off screen): sealed
+ * into the frame's map after the drawn ones, so a vertex the next frame draws has an older position even when the
+ * older frame did not draw it (a turning character's silhouette, a wall coming round the camera). */
+#define STAGE_CAP 32768u
+static SrcV s_stage[STAGE_CAP];
+static uint32_t s_nstage;
+static SrcV gte_vertex(const struct CPUState* cpu, uint32_t k, uint64_t tok) {
+    SrcV s;
+    memset(&s, 0, sizeof s);
+    PGXPProjection p;
+    s_tag.sources++;
+    /* Behind the camera too (signed z): the in-between clips at the near plane after interpolating. */
+    if (pgxp_get_gte_projection(k, cpu->gte_data[12 + k], &p) && fabsf(p.z) > 0.01f) {
+        s.tok = tok ? tok : 1;
+        SCENE_TAG_CALL(s);
+        s.p.x = p.x; s.p.y = p.y; s.p.z = p.z;
+        s.nz = p.near_z;
+        s.sz = (uint16_t)cpu->gte_data[17 + k];
+        if (s_nstage < STAGE_CAP) s_stage[s_nstage++] = s;
+    } else s_tag.no_projection++;
+    return s;
 }
 
 /* Subdivided near polygons: the source polygon of the sub-packets being linked (s_sub), and the packet offsets of a
