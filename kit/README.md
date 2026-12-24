@@ -1,0 +1,56 @@
+# kit/: the release-kit pipeline, shared by every port
+
+One copy of what every port used to carry in `scripts/` and `packaging/kit/`. A port keeps only its game's values,
+in `packaging/port.env`, and thin wrappers in `scripts/` (so the commands in its docs and its `.githooks/pre-push`
+stay the same). Every script here finds the port two folders up (`<port>/port-common/kit/`).
+
+| File | What it does |
+|---|---|
+| `package_source_kit.sh` | assembles a build kit (sources at a commit + player scripts), with its gates |
+| `build_setup_host.sh` | builds the Windows setup launcher `<PRODUCT>.exe` (no game C, OpenBIOS only) |
+| `build_kit_cache.sh` | prebuilt emitters + framework compiler cache for the Windows kit |
+| `check_release_assets.sh` | checks a folder of release assets (local `dist/`, or a published release) |
+| `check_kit_options.py` | drift test: the cmake options of every build path against the player scripts |
+| `package_windows.sh`, `release_zip.sh`, `test_build.sh` | the local playtest zip and the pre-push test build (ports with a `scripts/` wrapper for them) |
+| `templates/*.in` | `Build_From_Disc.cmd`, `build_from_disc.sh`, `play.sh`, written into the kit root with the port's values |
+| `port_env.sh` | reads `packaging/port.env`; writes templates |
+
+The reusable workflows are in `.github/workflows/`: `kit-release.yml` (the port's `release.yml` calls it) and
+`kit-check-release.yml` (the port's `check-release.yml`). Pin them to the commit the port's `port-common/` submodule
+pins, so the workflow and the scripts it runs come from the same commit.
+
+## packaging/port.env
+
+`KEY=VALUE` lines and `#` comments. The value is the rest of the line: no quotes, no expansion.
+
+| Key | Required | Meaning (example: Syphon Filter) |
+|---|---|---|
+| `PRODUCT` | yes | kit and archive names; the setup launcher is `<PRODUCT>.exe`, the game `<PRODUCT>_Recompiled` (`SyphonFilter`) |
+| `DISPLAY` | yes | the name the player scripts print: `== <DISPLAY> Recompiled <version>: build from ...` (`SyphonFilter`) |
+| `GAME` | yes | the game's title in messages (`Syphon Filter`) |
+| `ENV_PREFIX` | yes | `<ENV_PREFIX>_KIT_TOOLCHAIN`, `-D<ENV_PREFIX>_SETUP_HOST`, `<ENV_PREFIX>_STABLE_RELEASES`, `<ENV_PREFIX>_DISC_BIN`, `<ENV_PREFIX>_VERSION` (`SF1`) |
+| `GAME_STEM` | yes | `generated/<GAME_STEM>_dispatch.c` (`SCUS_942.40`) |
+| `DISC_SERIAL` | yes | the disc's serial (`SCUS-94240`) |
+| `DISC_CUE` | yes | the disc's usual file name: examples, and `disc/` in local builds (`Syphon Filter (v1.1).cue`) |
+| `DISC_PROMPT` | yes | "Drag your `<DISC_PROMPT>` .cue file here" (`Syphon Filter (USA)`) |
+| `NOTES_DISC` | yes | release notes: "from **your own** `<NOTES_DISC>`." (`Syphon Filter (USA v1.1, SCUS-94240) disc dump`) |
+| `DISC2_CUE` | no | a second disc: the scripts take Disc 2 and run `scripts/kit_discs.py` |
+| `DISC_TRACKS_NOTE` | no | one more line in `Build_From_Disc.cmd`'s header (multi-track dumps) |
+| `DISC_COPIED` | no | `1`: the scripts say the dump is copied into `disc/` |
+| `PREPARE` | no | `1`: `build_from_disc.sh --prepare` (RecompLauncher's prepare step) |
+| `KIT_SHADERS` | no | `1`: the kit root carries `port-common/shaders/` (the game reads them) |
+| `KIT_REQUIRED_FILES` | no | more files every kit must hold (space-separated paths) |
+| `REPO_NAME` | for local zips | the repository's name in the zip's `VERSION.txt` |
+| `TEST_DEBUG_PORT` | for `test_build.sh` | the debug port of the test build's warm-up run |
+| `LOCAL_BUILD_DIR` | no | the developer's Windows build (`build-win`) |
+| `TEST_EXE_FORBIDDEN` | no | grep pattern a test build must not hold (`PSX_TEST_`) |
+| `WINDOWS_EXTRA_FILES` | no | more files from the port for the local Windows zip |
+| `AUDIT_ARGS` | no | more `audit_exe.py` arguments (paths relative to the port) |
+| `PGXP_OPTION` | no | the CMake cache option that switches PGXP, for `VERSION.txt` (else "always") |
+| `EXE_NAME`, `SETUP_EXE`, `BUNDLE_ID` | no | derived from `PRODUCT` unless set |
+
+## Templates
+
+`port_env.sh`'s `port_render` replaces `@KEY@` with the value (a key with no value stops the kit) and keeps or drops
+the lines between `@IF KEY@` (or `@IF !KEY@`), `@ELSE@` and `@ENDIF@`, each on a line of its own (nesting allowed).
+A key counts as set when its value is neither empty nor `0`. `check_kit_options.py` reads the templates the same way.

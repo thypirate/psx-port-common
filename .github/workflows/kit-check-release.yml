@@ -1,0 +1,55 @@
+# Reusable workflow (workflow_call): check a published release of a PSX recomp port, run from the port's
+# .github/workflows/check-release.yml. The release must hold only the build kits from kit-release.yml (each matching
+# its .sha256) and no prebuilt game. A built game (the Windows zip from scripts/release_zip.sh, or any build) holds
+# the game's code, compiled, and must never be published; neither may a kit that carries disc, BIOS, memory card or
+# generated content, or one without what the port's player scripts need (packaging/port.env KIT_REQUIRED_FILES).
+# A failed run means the release must be fixed: delete the bad asset (gh release delete-asset vX.Y.Z FILE). The
+# checks are the port's scripts/check_release_assets.sh (port-common/kit/), which also runs offline on local kits.
+
+name: Check release (shared)
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: 'Release tag to check (vX.Y.Z)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check ${{ inputs.tag }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      # check_release_assets.sh and the port values it reads (packaging/port.env).
+      - name: Shared kit scripts
+        run: git submodule update --init port-common
+
+      - name: Download assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          # A version tag is not always a release.
+          if ! gh release view "${TAG}" >/dev/null 2>&1; then
+            echo "::error::no GitHub release named '${TAG}' (a tag alone is not a release). Releases:"
+            gh release list --limit 20
+            exit 1
+          fi
+          mkdir "${RUNNER_TEMP}/assets"
+          cd "${RUNNER_TEMP}/assets"
+          gh release download "${TAG}"
+          ls -la
+
+      - name: Only build kits, and what they hold
+        run: bash scripts/check_release_assets.sh "${RUNNER_TEMP}/assets"
