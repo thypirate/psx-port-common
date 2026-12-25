@@ -32,6 +32,13 @@ smooth-motion/            Smooth Motion (60 fps in-betweens): the part of the po
   scene_frame.h           GP0 packets, drawn positions, frame maps, motion field, spinning parts, colours, depth, marks
   scene_pair.h            pairing two frames, the camera's motion, late triangles, screen fades: functions that call the
                           port's own
+menu/                     in-game menu looks: a port's own drawing of recomp-ui's in-game menu (C++, MIT; fonts SIL OFL)
+  look_syphon_filter.cpp  metal frame, scope and boxed pages (SF1, SF2, SF3)
+  menu_canvas.*           paints a low-resolution picture: shapes, small-caps text, noise; no graphics API
+  menu_state.*            what a look shows, read from recomp-ui's menu
+  fonts/                  Michroma (SIL Open Font License 1.1, Michroma-OFL.txt)
+cmake/menu.cmake          adds a look and its fonts to a port's executable
+tests/menu_preview.sh     draws every page of a look without a game and checks that the texts fit
 tools/sf_manifests.py     writes a port's manifests from the templates and its values; --check fails on drift
 tools/audit_exe.py        release check: the built exe holds no run of bytes from the player's disc or a retail BIOS
 tools/audit_release.py    package path and content checks, pinned from the ps1-recomp skill
@@ -105,6 +112,39 @@ Their mod manifests come from `sf-engine/manifests/<module>.toml.in` with the po
 python3 port-common/tools/sf_manifests.py --port .           # write mods/preloaded/packages/sfN.enhancement.*
 python3 port-common/tools/sf_manifests.py --port . --check   # exit 1 when a committed manifest differs
 ```
+
+## In-game menu looks
+
+A look paints recomp-ui's in-game menu for one game or series; recomp-ui keeps the rows, the input, the pause and the
+settings. A port adds it to its target and registers it before the runtime starts:
+
+```cmake
+include("${CMAKE_CURRENT_SOURCE_DIR}/port-common/cmake/menu.cmake")
+psx_port_add_menu_look(psx-runtime syphon_filter michroma)
+```
+
+```c
+PSX_MOD_CONSTRUCTOR(sfN_register_game_menu) {
+    recomp_ui_psx_menu_set_look(port_menu_look_syphon_filter(game_rows, game_row_count));
+    (void)psx_menu_set_provider(recomp_ui_psx_menu_provider());
+}
+```
+
+Colours, sizes and positions are the table in `look_syphon_filter_style.h`, in 1280 x 720 units. The look also decides the pages, their settings, names and help texts (`RecompUiPsxMenuRow`). `game_rows` are the port's
+own options for the page "Game"; `src/sf1_game_menu.c` in the Syphon Filter 1 port is an example.
+
+`tests/menu_preview.sh <recomp-ui> <out>` draws the pages as PNG files. All art is drawn by the code: no game art. The
+menu needs a recomp-ui with `RECOMP_UI_PSX_MENU_HAS_LOOK`.
+
+Two more screens can have the same style, each registered in the same constructor:
+
+```c
+psx_savestate_menu_set_painter(port_savestate_look_syphon_filter());   /* psx_savestate_menu.h, PSXRecomp */
+recomp_launcher_set_look(port_launcher_look_syphon_filter());          /* common/launcher_look.h, recomp-ui */
+```
+
+The save states screen is painted whole, like the menu. The launcher keeps its own layout and sharp text: the look gives
+it colours, the font with small capitals, the frame behind the page and the picture in the empty cover slot.
 
 ## Smooth Motion scene core
 
