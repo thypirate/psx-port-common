@@ -214,8 +214,9 @@ written in them.
   repository's `main`).
 - `tools/smooth_gate.py`: proves that a change to a port's Smooth Motion code changes nothing. It loads savestates on
   two builds, plays the same button route one VBlank at a time, and compares every presented picture (in-betweens
-  included), the runtime's ordered write fingerprints of every VBlank, and RAM. Exit 0 identical, 1 different,
-  2 incomplete. Each port has a `scripts/smooth_gate.toml` with its scenes; the script's docstring describes it.
+  included), the runtime's ordered write fingerprints of every VBlank, and RAM. Both builds render at 4x (`--env
+  PSX_INTERNAL_RESOLUTION=1x` for another scale), read back from the game. Exit 0 identical, 1 different, 2 incomplete.
+  Each port has a `scripts/smooth_gate.toml` with its scenes; the script's docstring describes it.
 
 ## License
 

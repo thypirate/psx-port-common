@@ -48,6 +48,24 @@ class CompareTest(unittest.TestCase):
         self.check(2, lambda r: r["scenes"].clear())
 
 
+class ScaleTest(unittest.TestCase):
+    def test_default_and_override(self):
+        self.assertEqual(gate.settings({})[1], 4)
+        self.assertEqual(gate.settings({"env": {"PSX_INTERNAL_RESOLUTION": "2x"}})[1], 2)
+        env, scale = gate.settings({"env": {"PSX_INTERNAL_RESOLUTION": "2x", "XX_60FPS": "1"}}, ["PSX_INTERNAL_RESOLUTION=1x"])
+        self.assertEqual((env["PSX_INTERNAL_RESOLUTION"], env["XX_60FPS"], scale), ("1x", "1", 1))
+
+    def test_only_a_scale(self):
+        for value in ("2", "720p", "auto", "display", "0x", ""):  # "2" is two lines to the runtime: it renders at 1x
+            with self.assertRaises(ValueError):
+                gate.settings({}, [f"PSX_INTERNAL_RESOLUTION={value}"])
+
+    def test_readback(self):
+        gate.check_scale({"effective_scale": 4}, 4)
+        with self.assertRaisesRegex(gate.GateError, "renders at 1x, not at the 4x"):
+            gate.check_scale({"effective_scale": 1}, 4)
+
+
 class RouteTest(unittest.TestCase):
     def test_route(self):
         self.assertEqual(gate.route_steps("none*2 up+cross*3"), [(0xFFFF, 2), (0xBFEF, 3)])
