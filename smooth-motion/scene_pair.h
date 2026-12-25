@@ -244,17 +244,14 @@ static char old_vertex(const Rec* old, const Rec* nw, const Tri* t, uint64_t tok
 /* ------------------------------------------------------------------------------------------------------------ */
 /* Vertices and spinning parts                                                                                   */
 
-static int s_spin_hold; /* 1: a spinning part near the camera is held at the newer frame */
-static int s_spin_rebuild = 1; /* 0 with s_spin_hold 0: the pieces the game cut are turned, not the original polygon */
-static int s_spin_on = 1; /* 0: no part is turned, all move in a straight line (a port's debug command) */
 /* The group's fitted spin, NULL: moves in a straight line. */
 static const Spin* spin_group(uint32_t grp) {
-    const Spin* g = s_spin_on && !SCENE_SPIN_SKIP(grp) ? spin_find(grp, 0) : NULL;
+    const Spin* g = !SCENE_SPIN_SKIP(grp) ? spin_find(grp, 0) : NULL;
     return g && g->ok == 1 ? g : NULL;
 }
 static const Spin* spin_of(const Tri* t) { return spin_group(t->grp); }
 static int spin_near(const Tri* t) {
-    const Spin* g = s_spin_hold || s_spin_rebuild ? spin_of(t) : NULL;
+    const Spin* g = spin_of(t);
     return g && g->near;
 }
 /* The older frame's projection of a corner (its own triangle's, else the vertex's; not the drawn position), view
