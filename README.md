@@ -24,6 +24,7 @@ sf-engine/                Syphon Filter engine enhancements shared by the SF1, S
   sf_near_clip.*          world polygons passing behind the camera drawn instead of dropped (SF1, SF2)
   sf_mouse_aim.*          relative mouse aim (SF2, SF3)
   sf_right_stick_camera.* right-stick orbit of the follow camera (SF2, SF3)
+  sf_smooth_scene.h       Smooth Motion scene functions that are the same in SF1 and SF2 only (a header, see below)
   manifests/              mod manifest templates of those modules (and distant characters), defaults.toml
 cmake/sf_engine.cmake     adds sf-engine modules to a port's executable
 smooth-motion/            Smooth Motion (60 fps in-betweens): the part of the ports' scene files that is the same in every game
@@ -133,6 +134,17 @@ defines before the include; each header's comment lists its own. They are settle
 without the line gets the same machine code as if it were not there. Every port defines every one of them, also when it
 does nothing: a new port then has to decide, and a missing one does not build. After a change, run
 `tools/smooth_gate.py` in every port that includes them.
+
+`sf-engine/sf_smooth_scene.h` is the same kind of header for the Syphon Filter 1 and 2 ports only: ten functions that
+are the same in those two scene files (tagging world and object vertices, subdivided corners, GP0 polygons, the fit of
+spinning parts, and others). It builds on `scene_pair.h`. The scene file includes it once, after the names listed in its
+opening comment, and declares `polygon` and `sprite_bind` before that, where it first calls them:
+
+```c
+#include "../port-common/sf-engine/sf_smooth_scene.h"
+```
+
+It is not a module for `psx_port_add_sf_engine`. After a change, run `tools/smooth_gate.py` in SF1 and SF2.
 
 ## Tools
 
