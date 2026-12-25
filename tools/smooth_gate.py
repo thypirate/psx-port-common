@@ -26,10 +26,13 @@ Why the RAM hash waits (settled): while the guest runs, the debug server also an
 the frame counter moves before the frame's game code runs. Reading RAM as soon as the counter moved catches the guest
 mid-frame. The guest is parked only once the guest cycle count stands still.
 
-Settings are fixed (FIXED below, then the values file's [env]); PSX_* and the port's own variables of the caller are
-dropped. The two builds must have the same game.toml, options and mod files next to the exe: the report holds
-their hashes and "compare" refuses to judge runs with another setup. Overlay code is always interpreted, never
-taken from the compiled cache next to the exe, because its content changes the timing.
+Settings are fixed (FIXED below, then the values file's [env], then --env); PSX_* and the port's own variables of the
+caller are dropped. The game renders at 4x, the ports' default; --env PSX_INTERNAL_RESOLUTION=1x picks another scale.
+Only a scale is taken: to the runtime a bare number means lines, so "2" renders at 1x. Every scene reads the scale back
+from the game (video_info) and ends incomplete when it is not the one asked for. The pictures always have the window's
+size, whatever the scale. The two builds must have the same game.toml, options and mod files next to the exe: the
+report holds their hashes and "compare" refuses to judge runs with another setup. Overlay code is always interpreted,
+never taken from the compiled cache next to the exe, because its content changes the timing.
 
 The values file (TOML, kept in the port; this script knows no game):
   scene = "xx_scene"            # mod_cmd name of the scene module (its "pv" reply has "rendered")
@@ -69,7 +72,7 @@ QUIET = {
 }
 FIXED = {
     "PSX_DEBUG_SERVER": "1", "PSX_X_DEBUG_PAUSE": "1", "PSX_RENDER_THREAD": "0", "PSX_PRESENT_THREAD": "0",
-    "PSX_VSYNC": "0", "PSX_LATE_PRESENT": "0", "PSX_DYNRES": "0", "PSX_INTERNAL_RESOLUTION": "2",
+    "PSX_VSYNC": "0", "PSX_LATE_PRESENT": "0", "PSX_DYNRES": "0", "PSX_INTERNAL_RESOLUTION": "4x",
     "PSX_AA_MODE": "off", "PSX_SUPERSAMPLE": "1", "PSX_LOW_LATENCY_INPUT": "1",
     # An interrupt lands on another instruction in compiled than in interpreted overlay code, and which overlays are
     # compiled depends on what the cache next to the exe has seen. Interpreting all of them makes builds comparable.
@@ -157,6 +160,21 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def settings(values, extra=()):
+    """(the runtime's variables, the internal scale they ask for)"""
+    env = {**FIXED, **values.get("env", {}), **dict(kv.split("=", 1) for kv in extra)}
+    asked = env["PSX_INTERNAL_RESOLUTION"]
+    m = re.fullmatch(r"([1-9]\d?)x", asked, re.IGNORECASE)
+    if not m:
+        raise ValueError(f"PSX_INTERNAL_RESOLUTION={asked}: give a scale such as 4x (a bare number means lines)")
+    return env, int(m[1])
+
+
+def check_scale(video, asked):
+    if video["effective_scale"] != asked:
+        raise GateError(f"the game renders at {video['effective_scale']}x, not at the {asked}x asked for")
+
+
 def route_steps(spec):
     out = []
     spec = re.sub(r"(\d+)x\(([^()]*)\)", lambda m: f" {m[2]} " * int(m[1]), spec)
@@ -209,13 +227,13 @@ def copy_saves(source, target, tag):
 
 
 def run_scene(a, values, scene, exe, out):
+    fixed, scale = settings(values, a.env)
     out.mkdir(parents=True)
     cards = out / "cards"
     copy_saves(Path(a.saves) / scene.get("saves", ""), cards, values.get("state_tag"))
     check_port(a.port)
     env = {k: v for k, v in os.environ.items() if not k.startswith(("PSX_", values["prefix"]))}
-    env.update(QUIET, **FIXED, **values.get("env", {}), PSX_LOAD_SLOT=str(scene["slot"]))
-    env.update(kv.split("=", 1) for kv in a.env)
+    env.update({**QUIET, "PSX_LOAD_SLOT": str(scene["slot"]), **fixed})
     root = Path(a.root).resolve()
     cmd = [str(exe), "--no-launcher", "--hidden-window", "--renderer", "opengl", "--game", "game.toml",
            "--bios", str(root / values.get("bios", "bios/SCPH1001.BIN")), "--disc", str(root / values["disc"]),
@@ -223,7 +241,7 @@ def run_scene(a, values, scene, exe, out):
     before = route_steps(scene["before"]) if "before" in scene else []
     route = route_steps(scene["route"])
     lead, length = (sum(n for _, n in part) for part in (before, route))
-    res = {"scene": scene, "shots": [], "kinds": "", "ram": {}}
+    res = {"scene": scene, "scale": scale, "shots": [], "kinds": "", "ram": {}}
     began = time.monotonic()
     with (out / "runtime.log").open("w") as log:
         proc = subprocess.Popen(cmd, cwd=exe.parent, env=env, stdout=log, stderr=subprocess.STDOUT,
@@ -244,6 +262,7 @@ def run_scene(a, values, scene, exe, out):
             res["load"] = {k: load.get(k) for k in ("last_ok", "last_op", "last_slot", "generation", "pending")}
             if not load["last_ok"] or load["last_op"] != "load" or load["last_slot"] != scene["slot"]:
                 raise GateError(f"savestate slot {scene['slot']} was not loaded: {load}")
+            check_scale(g.ok("video_info"), scale)
             g.ok("input_route_clear")
             for word, n in before + route:
                 g.ok("input_route_append", frames=n, buttons=word)
@@ -275,6 +294,7 @@ def run_scene(a, values, scene, exe, out):
                     (out / f"{step:04}.ram").write_bytes(b"".join(images))
                     res["ram"][str(step)] = sha(b"".join(images))
             res["inbetweens"] = drawn - first_drawn
+            check_scale(g.ok("video_info"), scale)
             frame = g.step(frame)  # a VBlank's row is written as the next one starts
             rows = g.ok("frame_fingerprint", count=32768)["entries"]
             res["state"] = [[r["frame"]] + [r[c] for c in COLUMNS] for r in rows]
@@ -309,13 +329,13 @@ def run(a, exe, out):
         raise SystemExit(f"{out} is not empty: choose a new folder")
     out.mkdir(parents=True, exist_ok=True)
     report = {"exe": str(exe), "exe_sha256": sha(exe.read_bytes()), "start": a.start,
-              "env": {**FIXED, **values.get("env", {}), **dict(kv.split("=", 1) for kv in a.env)}, "scenes": {}}
+              "env": settings(values, a.env)[0], "scenes": {}}
     for scene in values["scenes"]:
         if a.scene and scene["name"] not in a.scene:
             continue
         r = run_scene(a, values, scene, exe, out / scene["name"])
         report["scenes"][scene["name"]] = r
-        print(f"  {scene['name']}: " + (r.get("error") or f"{len(r['shots']) - r['kinds'].count('-')} pictures, {r['inbetweens']} in-betweens, "
+        print(f"  {scene['name']}: " + (r.get("error") or f"{r['scale']}x, {len(r['shots']) - r['kinds'].count('-')} pictures, {r['inbetweens']} in-betweens, "
               f"{len(r['state'])} state rows, {len(r['ram'])} RAM images, {r['seconds']} s"), flush=True)
     if not report["scenes"]:
         raise SystemExit("no scene selected")
@@ -380,7 +400,8 @@ def main():
         r.add_argument("--out", required=True, help="new folder for pictures and reports (ignored by Git)")
         r.add_argument("--root", default=".", help="the port's root: disc/ and bios/ (default: current folder)")
         r.add_argument("--scene", action="append", help="only this scene (repeatable)")
-        r.add_argument("--env", action="append", default=[], help="K=V on top of the fixed settings")
+        r.add_argument("--env", action="append", default=[],
+                       help="K=V on top of the fixed settings, e.g. PSX_INTERNAL_RESOLUTION=1x (default 4x)")
         r.add_argument("--port", type=int, default=4590, help="debug port, must be free")
         r.add_argument("--start", type=int, default=120, help="VBlank of step 0, counted from power-on")
         r.add_argument("--boot-timeout", type=int, default=900, help="seconds; a first run compiles the BIOS module")
@@ -396,6 +417,10 @@ def main():
     a = p.parse_args()
     if a.op == "compare":
         return compare(a.a, a.b)
+    try:
+        settings(read_values(a.values), a.env)
+    except ValueError as err:
+        p.error(str(err))  # exit 2
     jobs = ([(str(i), a.exe) for i in range(1, a.repeat + 1)] if a.op == "run" else
             [("base", a.base), ("new", a.new)])
     began, code = time.monotonic(), 0
