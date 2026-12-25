@@ -7,6 +7,9 @@
  *   SrcV    a transformed source vertex. Used here: tok, p, nz, grp, sz, derived; a game adds its own members.
  *   SCENE_TAG_CALL(v)  notes in SrcV v which renderer call made it, for a game that draws two views of one scene in a
  *           frame and keeps them apart by the call; ((void)0) in a game that does not.
+ *   SCENE_FORGET_CALL(v)  clears that note in SrcV v, whose packet an older frame built, or ((void)0) likewise.
+ *   SCENE_BIND_SLOT(addr)  where the search for packet address addr starts in s_bind (BIND_SIZE entries):
+ *           hash_addr(addr, BIND_SIZE), or a hash of the port's own that keeps a packet's words together.
  * Hooks, addresses, options and the names of test variables are the port's too.
  * scene_frame.h (part 2) follows the port's frame record. */
 #ifndef SMOOTH_MOTION_SCENE_TAGS_H
@@ -47,11 +50,13 @@ static void gte_focal(const struct CPUState* cpu, float f[2]) {
 static struct { uint64_t sources, no_projection, bound, bind_full, cache_miss; } s_tag;
 
 /* Transformed vertices by the address of the game's vertex cache entry (s_cache), and packet corners by the address of
- * their packet word (BindEnt; the table and bind()/bound() are the port's). */
+ * their packet word (s_bind). */
 #define CACHE_SIZE 8192u
 typedef struct { uint32_t addr, gen; SrcV v; } CacheEnt;
 typedef struct { uint32_t addr, gen, word; SrcV v; } BindEnt;
 static CacheEnt s_cache[CACHE_SIZE];
+#define BIND_SIZE 65536u
+static BindEnt s_bind[BIND_SIZE];
 static uint32_t s_gen = 1; /* bumped every frame: forgets the previous frame's entries */
 
 static uint32_t hash_addr(uint32_t addr, uint32_t size) { return ((addr >> 2) * 2654435761u) & (size - 1); }
@@ -79,6 +84,45 @@ static int cache_get(uint32_t addr, SrcV* out) {
 #define BIND_AGES 4u
 static uint64_t aged_tok(uint64_t tok, uint32_t age) { return mix(tok, 0xA6E0u + age) | 1u; }
 static int bind_live(const BindEnt* e) { return e->gen && (uint32_t)(s_gen - e->gen) < BIND_AGES; }
+/* Binds the packet word at addr, now or about to be word, to a transformed vertex. */
+static void bind_put(uint32_t addr, uint32_t word, const SrcV* v) { /* v->tok is set */
+    uint32_t h = SCENE_BIND_SLOT(addr);
+    for (uint32_t n = 0; n < 64; n++, h = (h + 1) & (BIND_SIZE - 1)) {
+        BindEnt* e = &s_bind[h];
+        if (!bind_live(e) || e->addr == addr) {
+            e->gen = s_gen; e->addr = addr; e->word = word; e->v = *v;
+            s_tag.bound++;
+            return;
+        }
+    }
+    s_tag.bind_full++;
+}
+static void bind(uint32_t addr, const SrcV* v) {
+    if (!v->tok) return;
+    bind_put(addr, psx_mod_read_word(addr), v);
+}
+/* The vertex bound to the packet word at addr, while the word is still the one it was bound to. */
+static int bound(uint32_t addr, uint32_t word, SrcV* out) {
+    uint32_t h = SCENE_BIND_SLOT(addr);
+    for (uint32_t n = 0; n < 64; n++, h = (h + 1) & (BIND_SIZE - 1)) {
+        const BindEnt* e = &s_bind[h];
+        if (!bind_live(e)) return 0;
+        if (e->addr == addr) {
+            if (e->word != word) return 0; /* rewritten since (e.g. near-plane clipping) */
+            *out = e->v;
+            if (e->gen != s_gen) {
+                out->tok = aged_tok(out->tok, s_gen - e->gen);
+                SCENE_FORGET_CALL(*out);
+            }
+            return 1;
+        }
+    }
+    return 0;
+}
+/* SrcV.sprite: a corner of an effect sprite, in the first / last game frame of its particle's life. */
+#define SPR_CORNER 1u
+#define SPR_FIRST 2u
+#define SPR_LAST 4u
 static uint64_t vkey(const struct CPUState* cpu, uint64_t base, uint32_t k) {
     return mix(mix(base, cpu->gte_data[2 * k]), cpu->gte_data[2 * k + 1] & 0xFFFFu);
 }

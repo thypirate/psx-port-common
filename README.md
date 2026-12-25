@@ -28,9 +28,10 @@ sf-engine/                Syphon Filter engine enhancements shared by the SF1, S
   manifests/              mod manifest templates of those modules (and distant characters), defaults.toml
 cmake/sf_engine.cmake     adds sf-engine modules to a port's executable
 smooth-motion/            Smooth Motion (60 fps in-betweens): the part of the ports' scene files that is the same in every game
-  scene_tags.h            source tags, vertex cache, subdivision sources
-  scene_frame.h           drawn positions, frame maps, motion field, spinning parts, colours, depth and marks
-  scene_pair.h            pairing two frames, late triangles, screen fades: functions that call the port's own
+  scene_tags.h            source tags, vertex cache, packet bindings, subdivision sources
+  scene_frame.h           GP0 packets, drawn positions, frame maps, motion field, spinning parts, colours, depth, marks
+  scene_pair.h            pairing two frames, the camera's motion, late triangles, screen fades: functions that call the
+                          port's own
 tools/sf_manifests.py     writes a port's manifests from the templates and its values; --check fails on drift
 tools/audit_exe.py        release check: the built exe holds no run of bytes from the player's disc or a retail BIOS
 tools/audit_release.py    package path and content checks, pinned from the ps1-recomp skill
@@ -116,18 +117,21 @@ inlines them as if they were written there. No CMake step is needed.
 typedef struct { float x, y, z; } P3;
 typedef struct { uint64_t tok; P3 p; /* ... */ } SrcV;           /* this game's records */
 #define SCENE_TAG_CALL(v) ((void)0)                              /* this game's settings, each before its header */
+#define SCENE_BIND_SLOT(addr) hash_addr(addr, BIND_SIZE)         /* ... */
 #include "../port-common/smooth-motion/scene_tags.h"
 /* this game's Deriv, Tri and Rec */
 #define SCENE_NOTE_OVERWRITTEN() ((void)0)
+#define SCENE_OTHER_COMMAND(w, left) unsupported(w)              /* ... */
 #include "../port-common/smooth-motion/scene_frame.h"
-/* new_tri, and later in the file: ClipV, s_out_tri, s_pv, s_fade, same_list, SCENE_FADES_ENV, SCENE_SPIN_SKIP ... */
+/* new_tri, polygon, line, and later in the file: ClipV, s_out_tri, s_pv, s_fade, same_list, SCENE_SPIN_SKIP ... */
 #include "../port-common/smooth-motion/scene_pair.h"
 /* the functions scene_pair.h declares */
 ```
 
 Each header names the record members it uses; a game adds its own. Hooks, addresses, options and functions that differ
-between games stay in the port. `scene_pair.h` declares the ones it calls (`pairable`, `old_vertex`, `clip_near` ...): a
-port defines each under that name, and one that is missing or has another signature does not build.
+between games stay in the port. `scene_frame.h` and `scene_pair.h` declare the ones they call (`new_tri`, `polygon`,
+`pairable`, `otri_find`, `lerp_p` ...): a port defines each under that name, and one that is missing or has another
+signature does not build.
 
 Where games differ inside a shared function by a line, that line is a `SCENE_*` macro or a one-line function the port
 defines before the include; each header's comment lists its own. They are settled when the port is compiled, so a game

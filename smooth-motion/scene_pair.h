@@ -18,7 +18,15 @@
  *   SCENE_NOTE_OUT(n)     clears a port's own record of output triangle n, or ((void)0).
  *   SCENE_SPIN_SKIP(grp)  1: the port moves this part itself and it must not be turned (a wheel that goes with its
  *                    car's body); 0 in a game without such parts.
- * After it, the functions declared below. The Tri members used here besides scene_frame.h's: f.
+ *   SCENE_VIEWS      how many views one frame can hold (split-screen halves, a scope's window; Tri.view is below it).
+ *   SCENE_NOTE_SAMPLES(os, ns, n)  the port's look at the n vertices (s_rep_a, s_rep_b) that frames os and ns share,
+ *                    before the camera map is fitted, or ((void)0).
+ *   SCENE_NOTE_CAMERA(m)  the port's look at a camera map that fits (a cut between two shots fits one too), or
+ *                    ((void)0).
+ *   SCENE_LIST_PLACE(r, t)  the display list of triangle t of frame r, as sprite_die_build compares it between two
+ *                    frames: counted from the scene's list (Rec.main_list), or the list's number.
+ * After it, the functions declared below. The Tri members used here besides scene_frame.h's: f, view, sprite,
+ * sprite_life.
  * (rect_tris in scene_frame.h takes the port's new_tri the same way.) */
 #ifndef SMOOTH_MOTION_SCENE_PAIR_H
 #define SMOOTH_MOTION_SCENE_PAIR_H
@@ -30,8 +38,12 @@
 static int pairable(const Tri* t);                 /* a screen-space primitive that may pair with an older one */
 static const Tri* otri_find(const Rec* old, const Tri* t); /* the older frame's triangle with t's corners, or NULL */
 static uint32_t triset_find(uint64_t k);           /* the newer frame's triangle with key k, UINT32_MAX: none */
-/* A vertex in the older frame and how it was found (has_old). */
-static char old_vertex(const Rec* old, const Rec* nw, const Tri* t, uint64_t tok, const P3* pn, int world, P3* q);
+static void triset_build(const Rec* nw);           /* ... and the index it searches, built once per frame */
+/* A view's camera map (rep_fit_view): m takes a level vertex of the newer frame to the older one, inv back. */
+typedef struct { uint64_t old_seq, nw_seq; int ok, inv_ok; double m[3][4], inv[3][4]; uint32_t n; float median; } RepFit;
+static const RepFit* rep_of(const Tri* t);         /* the map of the view t is in (s_repv) */
+/* Each sample's error in screen pixels under map m (s_rep_e); returns the median. */
+static float rep_errors(const double m[3][4], uint32_t n);
 /* The in-between position of corner k (q older, p newer): straight, or turned with its spinning part. */
 static void lerp_p(const Rec* nw, const Tri* t, int k, const P3* q, const P3* p, double alpha, P3* out);
 
@@ -114,6 +126,122 @@ static void line_pair(const Rec* old, const Rec* nw) {
 }
 
 /* ------------------------------------------------------------------------------------------------------------ */
+/* The camera's motion, and a vertex's older position                                                            */
+
+/* Level geometry the older frame never transformed (turning brings it in at the screen edge): its older position
+ * follows from the camera's motion. The projection records are linear in view space (gte.cpp: x*z.. = OFX*z +
+ * h*MAC1, OFY*z + h*MAC2, z), and level geometry is static, so between two frames every level vertex's older
+ * record is one affine map of its newer one. The map is fitted, per frame pair, to the level vertices both frames
+ * hold (weighted by 1/z, so the error is in screen pixels; one pass dropping the outliers: doors, lifts), and
+ * applied to the level vertices that only the newer frame has. Each view of a frame is a camera of its own: one map per
+ * view (Tri.view), fitted to its own vertices. */
+static RepFit s_repv[SCENE_VIEWS];
+static struct { uint64_t fits, ok; } s_reps;
+static float s_rep_e[REP_SAMPLES];
+/* A pair of frames whose map is already there is not fitted again. */
+static void rep_fit_view(const Rec* old, const Rec* nw, uint8_t view) {
+    RepFit* const rp = &s_repv[view];
+    const uint64_t os = atomic_load(&old->seq), ns = atomic_load(&nw->seq);
+    if (rp->old_seq == os && rp->nw_seq == ns) return;
+    rp->old_seq = os;
+    rp->nw_seq = ns;
+    rp->ok = rp->inv_ok = 0;
+    s_reps.fits++;
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < nw->ntris && n < REP_SAMPLES; i++) {
+        const Tri* t = &nw->tris[i];
+        if (!t->world || t->ax != nw->ax || t->ay != nw->ay || t->view != view) continue;
+        for (int k = 0; k < 3 && n < REP_SAMPLES; k++) {
+            if (!(t->world & (1u << k)) || !t->tok[k] || t->p[k].z < 16.0f) continue;
+            const uint32_t hh = map_find(old, t->tok[k]);
+            if (hh == MAP_SIZE || old->key[hh] != t->tok[k] || old->amb[hh] == 1 || old->val[hh].z < 16.0f) continue;
+            s_rep_a[n] = t->p[k];
+            s_rep_b[n] = old->val[hh];
+            n++;
+        }
+    }
+    SCENE_NOTE_SAMPLES(os, ns, n);
+    static uint8_t use[REP_SAMPLES];
+    memset(use, 1, n);
+    double m[3][4];
+    if (!rep_solve(use, n, m)) return;
+    const float med = rep_errors(m, n);
+    const float lim = fmaxf(1.0f, 3.0f * med);
+    for (uint32_t i = 0; i < n; i++) use[i] = s_rep_e[i] <= lim;
+    if (!rep_solve(use, n, m)) return;
+    rp->median = rep_errors(m, n);
+    rp->n = n;
+    if (rp->median > 1.0f) return; /* not one camera motion: leave it to the field */
+    memcpy(rp->m, m, sizeof m);
+    rp->ok = 1;
+    SCENE_NOTE_CAMERA(m);
+    s_reps.ok++;
+    /* The inverse (older record -> newer) carries level geometry that only the older frame drew forward. */
+    const double a = m[0][0], b = m[0][1], c = m[0][2], d = m[1][0], e = m[1][1], f = m[1][2], g = m[2][0],
+                 h = m[2][1], k = m[2][2];
+    const double det = a * (e * k - f * h) - b * (d * k - f * g) + c * (d * h - e * g);
+    if (fabs(det) < 1e-9) return;
+    const double r[3][3] = {{(e * k - f * h) / det, (c * h - b * k) / det, (b * f - c * e) / det},
+                            {(f * g - d * k) / det, (a * k - c * g) / det, (c * d - a * f) / det},
+                            {(d * h - e * g) / det, (b * g - a * h) / det, (a * e - b * d) / det}};
+    for (int o = 0; o < 3; o++) {
+        for (int j = 0; j < 3; j++) rp->inv[o][j] = r[o][j];
+        rp->inv[o][3] = -(r[o][0] * m[0][3] + r[o][1] * m[1][3] + r[o][2] * m[2][3]);
+    }
+    rp->inv_ok = 1;
+}
+static struct { uint64_t tried, rebuilt; } s_der;
+/* The older frame's position of a tagged vertex: 'L' its own, 'D' rebuilt from its subdivision parents, 'R'
+ * level geometry moved back with the camera, 'A' ambiguous, 'T' none (has_old). */
+static char old_vertex(const Rec* old, const Rec* nw, const Tri* t, uint64_t tok, const P3* pn, int world, P3* q) {
+    const Tri* ot = otri_find(old, t);
+    for (int j = 0; ot && j < 3; j++)
+        if (ot->tok[j] == tok) {
+            *q = ot->p[j];
+            /* The older frame's GPU drew this corner away from its projection (far; a packet it draws from its words,
+             * not sat): the in-between starts where that frame showed it. From the projection, a corner drawn 280 px
+             * from it beside the camera swung the wall's edge across the screen: a black wedge at the left edge for one
+             * in-between. The newer frame's far corners are drawn from their words likewise. */
+            if ((ot->far >> j & 1) && !ot->sat && q->z > 0.5f) {
+                q->x = ot->gx[j] * q->z;
+                q->y = ot->gy[j] * q->z;
+            }
+            q->x += (float)(ot->dx - t->dx) * q->z;
+            q->y += (float)(ot->dy - t->dy) * q->z;
+            return 'L';
+        }
+    const uint32_t hh = map_find(old, tok);
+    if (hh != MAP_SIZE && old->key[hh] == tok) {
+        /* Copies at different places in the older frame: level geometry is static, so its older position follows
+         * from the camera's motion. Drawn at the newer position instead, a door frame's corner left a dark sliver
+         * beside its lerped neighbours in between. */
+        if (old->amb[hh] == 1) {
+            if (!world || !rep_of(t)->ok) return 'A';
+            rep_apply(rep_of(t)->m, pn, q);
+            return 'R';
+        }
+        *q = old->val[hh];
+        float dx, dy;
+        old_offset(old, hh, t, &dx, &dy);
+        q->x += dx * q->z;
+        q->y += dy * q->z;
+        return 'L';
+    }
+    if (deriv_find(nw, tok)) {
+        s_der.tried++;
+        if (old_derived(old, nw, tok, 0, q)) {
+            s_der.rebuilt++;
+            return 'D';
+        }
+    }
+    if (world && rep_of(t)->ok) {
+        rep_apply(rep_of(t)->m, pn, q);
+        return 'R';
+    }
+    return 'T';
+}
+
+/* ------------------------------------------------------------------------------------------------------------ */
 /* Vertices and spinning parts                                                                                   */
 
 static int s_spin_hold; /* 1: a spinning part near the camera is held at the newer frame */
@@ -158,6 +286,8 @@ static int spin_pair(const Rec* old, const Tri* t, int k, double o[3], double p[
     p[0] = t->p[k].x / t->f[0]; p[1] = t->p[k].y / t->f[1]; p[2] = t->p[k].z;
     return 1;
 }
+/* A projected vertex in between: its tag's older position lerped to the newer one (old_vertex's letter), or the newer one
+ * when the older frame has no usable position (T: tag missing, A: ambiguous, P: no tag). */
 static char lerp_vertex(const Rec* old, const Rec* nw, const Tri* t, int k, double alpha, P3* out) {
     *out = t->p[k];
     if (!t->tok[k]) return 'P';
@@ -303,6 +433,37 @@ static int late_covers(const P3 up[3], const LatePts* s) {
         }
     }
     return 0;
+}
+
+/* A particle's life ends and it is reborn elsewhere (or freed): its last sprite is in the older frame only, the newborn
+ * one in the newer frame only. Held to the frames, a fire's dimmest sprites popped out and in at the first in-between of
+ * every game frame. The game fades every sprite in and out over its life, so in between the ending sprite fades out
+ * where the older frame drew it, and the reborn one fades in (render_pair). Only for a life the game ends: SPR_LAST in
+ * the older frame, and SPR_FIRST for the newborn. */
+#define SPR_DIE_CAP 256u
+static struct { uint32_t old, anchor; } s_sdie[SPR_DIE_CAP];
+static uint32_t s_nsdie, s_sdie_at;
+static void sprite_die_build(const Rec* old, const Rec* nw) {
+    s_nsdie = s_sdie_at = 0;
+    triset_build(nw);
+    uint32_t anchor = nw->ntris; /* the newer copy of the next older triangle both frames draw; else the scene's end */
+    for (uint32_t i = nw->ntris; i-- > 0;)
+        if (nw->tris[i].list == nw->main_list) { anchor = i + 1; break; }
+    for (uint32_t i = old->ntris; i-- > 0;) {
+        const Tri* t = &old->tris[i];
+        if (t->ax != old->ax || t->ay != old->ay || !t->tok[0] || !t->tok[1] || !t->tok[2]) continue;
+        const uint32_t a = triset_find(tri_key(t));
+        if (a != UINT32_MAX) {
+            if (SCENE_LIST_PLACE(nw, &nw->tris[a]) == SCENE_LIST_PLACE(old, t)) anchor = a;
+            continue;
+        }
+        if (t->sprite != 7 || !(t->sprite_life & SPR_LAST) || t->proj != 7 || t->zero || s_nsdie >= SPR_DIE_CAP) continue;
+        s_sdie[s_nsdie].old = i;
+        s_sdie[s_nsdie].anchor = anchor;
+        s_nsdie++;
+    }
+    /* collected back to front: put them in draw order (anchor, then the older frame's order) */
+    qsort(s_sdie, s_nsdie, sizeof s_sdie[0], gone_cmp);
 }
 
 /* ------------------------------------------------------------------------------------------------------------ */

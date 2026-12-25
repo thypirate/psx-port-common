@@ -4,7 +4,7 @@
  *
  * Include it once the scene file has everything below. polygon and sprite_bind are called before that point: declare
  * them there. Used here, from the port:
- *   records          SrcV, Deriv, Tri, Rec, LateBox, and the SRC_* and SPR_CORNER values.
+ *   records          SrcV, Deriv, Tri, Rec, LateBox, and the SRC_* values.
  *   s_room, s_room_a3, s_obj_inst, s_obj_model  what the renderers' entry hooks noted: the room and its instance, the
  *                    object's instance and its model.
  *   s_face           the corners of the polygon being built.
@@ -15,7 +15,7 @@
  *   s_spr_pend, s_nspr_pend, s_sprs  the frame's effect sprites and their counters.
  *   s_drawn_precise  set here for vertex: the GPU draws the packet's corners at their PGXP positions.
  *   s_lp             late_prep's result: nb, ob, uo, cand, old_ok.
- *   bind, new_tri, vertex, rep_of, late_box, otri_find  the port's own functions.
+ *   new_tri, vertex, rep_of, late_box, otri_find  the port's own functions.
  * A port without one of them does not build. Hook addresses and what differs between the two games stay in the port. */
 #ifndef SF_SMOOTH_SCENE_H
 #define SF_SMOOTH_SCENE_H
