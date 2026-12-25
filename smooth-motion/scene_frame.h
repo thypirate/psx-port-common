@@ -6,9 +6,14 @@
  *   Tri     a triangle of a frame. Used here: m, dx, dy, ax, ay, proj, textured, list, kind, sub_source, skip, zero,
  *           depth, native_sz, near_z, affine, world, gpu_clip, sat, far, gx, gy, ux, uy, drawn, tracked, band, sx, sy, p,
  *           tok, u, v, rgb, grp, rx, ry, ru, rv.
- *   Rec     a frame. Used here: ntris, ax, ay, main_list, staged, tris, key, val, amb, gx, gy, odx, ody, dv.
+ *   Rec     a frame. Used here: ntris, ax, ay, main_list, staged, tris, key, val, amb, gx, gy, odx, ody, dv, seq,
+ *           texture.
  *   SCENE_NOTE_OVERWRITTEN()  a port's debug count of the texture areas filled_by finds overwritten, or ((void)0).
- * A game adds its own members. After the include the port defines new_tri (declared below).
+ *   SCENE_OTHER_COMMAND(w, left)  a GP0 command at w that packet does not handle itself (a VRAM upload), with left words to
+ *           the packet's end: the words the port took, or 0 to refuse the packet. A port that takes none: unsupported(w).
+ *   SCENE_RELEASE_EXTRA(slot, seq)  releases the second VRAM snapshot an older frame left in this slot, in a game that
+ *           sometimes takes one before the frame's end; ((void)0) in a game that does not.
+ * A game adds its own members. After the include the port defines new_tri, polygon and line (declared below).
  * scene_pair.h (part 3) holds the functions that call more of the port's own. */
 #ifndef SMOOTH_MOTION_SCENE_FRAME_H
 #define SMOOTH_MOTION_SCENE_FRAME_H
@@ -24,6 +29,11 @@
 /* Capture                                                                                                       */
 
 static uint64_t s_seq = 1;      /* the frame being captured (emulation thread) */
+#define SLOTS 6
+static Rec* s_rec;              /* SLOTS records, allocated at activation */
+static Rec* s_fill;             /* its record */
+static _Atomic uint64_t s_rt_latest; /* newest frame whose snapshot completed, in render-thread order */
+static uint64_t s_release[SLOTS];    /* render thread: texture version to release when the slot is reused */
 /* GPU state while walking (emulation thread; persists across lists like the GPU's own). */
 static uint32_t s_e1, s_e2, s_e3, s_e4, s_e5, s_e6;
 static int32_t sext11(uint32_t v) { return (int32_t)(v << 21) >> 21; }
@@ -217,6 +227,139 @@ static int filled_by(uint32_t i, const int a[4]) {
     for (uint32_t c = (uint32_t)last + 1; c < s_nvcopy; c++)
         if (rect_hit(src, s_vcopy[c].dx, s_vcopy[c].dy, s_vcopy[c].w, s_vcopy[c].h)) return -2;
     return last;
+}
+/* The walk through a frame's display lists. */
+static uint32_t s_last_unsupported;
+static uint8_t s_list_cur, s_kind_cur; /* list index within the frame, primitive kind being parsed */
+static uint16_t s_pkt_cur;
+static uint32_t s_fills, s_fill_last[3]; /* debug: fills walked, the last one's words */
+static uint64_t s_copy[8]; /* debug: the last copies */
+static uint32_t s_ncopy, s_copy_wh;
+static uint8_t s_vcopy_lost; /* a copy not recorded (full, or wrapping the VRAM edge): no retargeting this frame */
+/* The port's: a polygon's words w and their addresses a, and a line, as triangles (new_tri). */
+static void polygon(const uint32_t* w, const uint32_t* a);
+static void line(uint32_t p0, uint32_t p1, uint32_t c0, uint32_t c1, uint32_t cmd, int gour);
+static uint32_t unsupported(const uint32_t* w) { s_last_unsupported = w[0] >> 24; return 0; }
+/* Parse one packet's GP0 words. Returns 0 on a command this stage cannot present. */
+static int packet(const uint32_t* w, const uint32_t* a, uint32_t n) {
+    uint32_t i = 0;
+    while (i < n) {
+        const uint32_t cmd = w[i] >> 24, left = n - i;
+        if (cmd >= 0x20 && cmd < 0x40) {
+            const int nv = (cmd & 8) ? 4 : 3, tex = (cmd >> 2) & 1, gour = (cmd >> 4) & 1;
+            const uint32_t need = 1u + (uint32_t)(nv * (1 + tex) + (gour ? nv - 1 : 0));
+            if (left < need) return 0;
+            s_kind_cur = 1;
+            polygon(w + i, a + i);
+            i += need;
+        } else if (cmd >= 0x60 && cmd < 0x80) {
+            const int size = (cmd >> 3) & 3, tex = (cmd >> 2) & 1;
+            const uint32_t need = 2u + (uint32_t)tex + (size == 0 ? 1u : 0u);
+            if (left < need) return 0;
+            const uint32_t xy = w[i + 1], uv = tex ? w[i + 2] : 0;
+            int rw = 1, rh = 1;
+            if (size == 0) { rw = (int)(w[i + 2 + tex] & 0x3FF); rh = (int)((w[i + 2 + tex] >> 16) & 0x1FF); }
+            else if (size == 2) rw = rh = 8;
+            else if (size == 3) rw = rh = 16;
+            if (s_e1 & 0x3000) return 0; /* flipped rectangles */
+            s_kind_cur = 2;
+            if (rw && rh)
+                rect_tris(sext11(xy), sext11(xy >> 16), rw, rh, (int)(uv & 255), (int)((uv >> 8) & 255), w[i],
+                          tex, cmd, (uint16_t)(uv >> 16));
+            i += need;
+        } else if (cmd >= 0x40 && cmd < 0x60) {
+            const int gour = (cmd >> 4) & 1, poly = (cmd >> 3) & 1;
+            s_kind_cur = 3;
+            uint32_t c0 = w[i], p0 = w[i + 1];
+            i += 2;
+            for (int seg = 0; ; seg++) {
+                if (i >= n) return poly ? 1 : 0; /* a polyline may end with the packet */
+                if (poly && seg && (w[i] & 0xF000F000u) == 0x50005000u) { i++; break; }
+                uint32_t c1 = c0;
+                if (gour) { c1 = w[i++]; if (i >= n) return 0; }
+                const uint32_t p1 = w[i++];
+                line(p0, p1, c0, c1, cmd, gour);
+                c0 = c1;
+                p0 = p1;
+                if (!poly) break;
+            }
+        } else if (cmd == 0x02) {
+            if (left < 3) return 0;
+            s_fills++;
+            s_kind_cur = 4;
+            s_fill_last[0] = w[i]; s_fill_last[1] = w[i + 1]; s_fill_last[2] = w[i + 2];
+            const int x = (int)(w[i + 1] & 0x3F0), y = (int)((w[i + 1] >> 16) & 0x1FF);
+            const int fw = (int)(((w[i + 2] & 0x3FF) + 15) & ~15u), fh = (int)((w[i + 2] >> 16) & 0x1FF);
+            for (int q = 0; q < 2 && fw && fh; q++) {
+                Tri* t = new_tri();
+                if (!t) return 0;
+                t->dx = (int16_t)-t->ax; /* fills address VRAM directly: no offset, no draw area */
+                t->dy = (int16_t)-t->ay;
+                t->m.clip[0] = (int16_t)(x - t->ax);
+                t->m.clip[1] = (int16_t)(y - t->ay);
+                t->m.clip[2] = (int16_t)(x + fw - 1 - t->ax);
+                t->m.clip[3] = (int16_t)(y + fh - 1 - t->ay);
+                t->m.flags = 0;
+                t->band = 3; /* a clear of the whole frame fills the wide surface too (glb_wide_clear) */
+                const int xs[2][3] = {{x, x + fw, x}, {x + fw, x, x + fw}};
+                const int ys[2][3] = {{y, y, y + fh}, {y, y + fh, y + fh}};
+                for (int k = 0; k < 3; k++) {
+                    t->sx[k] = (int16_t)xs[q][k];
+                    t->sy[k] = (int16_t)ys[q][k];
+                    t->rgb[k] = w[i] & 0xFFFFFFu;
+                }
+            }
+            i += 3;
+        } else if (cmd == 0x80) { /* VRAM copy: a texture side effect unless it writes into the frame's area */
+            if (left < 4) return 0;
+            const uint32_t dx = w[i + 2] & 0x3FF, dy = (w[i + 2] >> 16) & 0x1FF;
+            const uint32_t cw = w[i + 3] & 0x3FF, ch = (w[i + 3] >> 16) & 0x1FF;
+            s_copy[s_ncopy++ % 8] = (uint64_t)w[i + 1] | (uint64_t)w[i + 2] << 32;
+            s_copy_wh = w[i + 3];
+            if (w[i + 1] != w[i + 2]) { /* src == dst: a no-op the game uses as a sync */
+                const uint32_t sx = w[i + 1] & 0x3FF, sy = (w[i + 1] >> 16) & 0x1FF;
+                const uint32_t rw = ((cw - 1) & 0x3FF) + 1, rh = ((ch - 1) & 0x1FF) + 1; /* 0 = the whole extent */
+                if (s_nvcopy < VCOPY_CAP && sx + rw <= 1024 && dx + rw <= 1024 && sy + rh <= 512 && dy + rh <= 512) {
+                    VCopy* c = &s_vcopy[s_nvcopy++];
+                    c->sx = (int16_t)sx; c->sy = (int16_t)sy; c->dx = (int16_t)dx; c->dy = (int16_t)dy;
+                    c->w = (int16_t)rw; c->h = (int16_t)rh;
+                    c->at = s_fill ? s_fill->ntris : 0;
+                    c->list = s_list_cur; c->pkt = s_pkt_cur;
+                } else s_vcopy_lost = 1;
+            }
+            const uint32_t x1 = s_e3 & 0x3FF, y1 = (s_e3 >> 10) & 0x1FF, x2 = s_e4 & 0x3FF, y2 = (s_e4 >> 10) & 0x1FF;
+            if (w[i + 1] != w[i + 2] && dx <= x2 && dx + cw > x1 && dy <= y2 && dy + ch > y1) {
+                s_last_unsupported = cmd; /* src == dst: a no-op the game uses as a sync */
+                return 0;
+            }
+            i += 4;
+        } else if (cmd == 0xE1) { s_e1 = w[i++]; }
+        else if (cmd == 0xE2) { s_e2 = w[i++]; }
+        else if (cmd == 0xE3) { s_e3 = w[i++]; }
+        else if (cmd == 0xE4) { s_e4 = w[i++]; }
+        else if (cmd == 0xE5) { s_e5 = w[i++]; }
+        else if (cmd == 0xE6) { s_e6 = w[i++]; }
+        else if (cmd == 0x00 || cmd == 0x01 || (cmd >= 0x03 && cmd < 0x20) || (cmd >= 0xE0 && cmd < 0xF0)) i++;
+        else {
+            const uint32_t used = SCENE_OTHER_COMMAND(w + i, left);
+            if (!used) return 0;
+            i += used;
+        }
+    }
+    return 1;
+}
+
+/* The frame's VRAM snapshot is done: its record can be presented. user: the frame's number. */
+static void snapshot_ready(void* user, uint64_t version) { /* render thread, in command order */
+    const uint64_t seq = (uint64_t)(uintptr_t)user;
+    Rec* r = &s_rec[seq % SLOTS];
+    const uint32_t slot = (uint32_t)(seq % SLOTS);
+    if (s_release[slot]) psx_presentation_gpu_release(s_release[slot]);
+    s_release[slot] = version;
+    SCENE_RELEASE_EXTRA(slot, seq);
+    if (atomic_load(&r->seq) != seq || !version) return;
+    r->texture = version;
+    atomic_store(&s_rt_latest, seq);
 }
 
 /* ------------------------------------------------------------------------------------------------------------ */
@@ -475,8 +618,8 @@ static int old_drawn_derived(const Rec* old, const Rec* nw, uint64_t tok, int de
     return 1;
 }
 
-/* The camera's motion between two frames as one affine map of level vertices (newer to older): the port collects the
- * samples and fits the map per view (rep_fit). rep_solve: weighted least squares over the samples in use. */
+/* The camera's motion between two frames as one affine map of level vertices (newer to older): rep_fit_view
+ * (scene_pair.h) collects the samples and fits the map. rep_solve: weighted least squares over the samples in use. */
 #define REP_SAMPLES 8192
 #define REP_SCALE 1024.0
 static P3 s_rep_a[REP_SAMPLES], s_rep_b[REP_SAMPLES]; /* newer, older */
