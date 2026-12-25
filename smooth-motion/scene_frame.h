@@ -91,7 +91,6 @@ static void rect_tris(int x, int y, int w, int h, int u0, int v0, uint32_t rgb, 
 typedef struct { uint32_t key, frame; float x, y; uint16_t sz; } WeldSlot;
 static WeldSlot s_weld[WELD_CAP];
 static struct { uint64_t verts, moved, far, welded; } s_nat;
-static int s_native_on = 1; /* debug: the scene command's n0/n1 */
 /* gx/gy (and ux/uy before the weld): the GPU's drawn position of a corner, also for a word with no projection:
  * the GPU still draws its PGXP position (gpu.c pgxp_get_precise_vertex), and welds it. Screen pieces paired with the
  * older frame (render_pair) are lerped between these: between the integer words, a piece sat up to a native pixel off
@@ -143,7 +142,6 @@ static void native_position(Tri* t, int k, uint32_t addr, uint32_t word, P3* p) 
         s_nat.far++;
         return;
     }
-    if (!s_native_on) return;
     s_nat.verts++;
     if (fabsf(x - ex) > 0.01f || fabsf(y - ey) > 0.01f) s_nat.moved++;
     p->x = x * p->z;
