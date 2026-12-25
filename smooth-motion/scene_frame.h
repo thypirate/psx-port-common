@@ -13,7 +13,8 @@
  *           the packet's end: the words the port took, or 0 to refuse the packet. A port that takes none: unsupported(w).
  *   SCENE_RELEASE_EXTRA(slot, seq)  releases the second VRAM snapshot an older frame left in this slot, in a game that
  *           sometimes takes one before the frame's end; ((void)0) in a game that does not.
- * A game adds its own members. After the include the port defines new_tri, polygon and line (declared below).
+ * A game adds its own members. After the include the port defines new_tri, polygon and line (declared below); for line it
+ * can include scene_line.h instead.
  * scene_pair.h (part 3) holds the functions that call more of the port's own. */
 #ifndef SMOOTH_MOTION_SCENE_FRAME_H
 #define SMOOTH_MOTION_SCENE_FRAME_H

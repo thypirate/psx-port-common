@@ -30,6 +30,7 @@ cmake/sf_engine.cmake     adds sf-engine modules to a port's executable
 smooth-motion/            Smooth Motion (60 fps in-betweens): the part of the ports' scene files that is the same in every game
   scene_tags.h            source tags, vertex cache, packet bindings, subdivision sources
   scene_frame.h           GP0 packets, drawn positions, frame maps, motion field, spinning parts, colours, depth, marks
+  scene_line.h            GP0 lines, for a port without a line function of its own (SF1, SF2, SF3)
   scene_pair.h            pairing two frames, the camera's motion, late triangles, screen fades: functions that call the
                           port's own
 menu/                     in-game menu looks: a port's own drawing of recomp-ui's in-game menu (C++, MIT; fonts SIL OFL)
@@ -171,7 +172,8 @@ typedef struct { uint64_t tok; P3 p; /* ... */ } SrcV;           /* this game's 
 Each header names the record members it uses; a game adds its own. Hooks, addresses, options and functions that differ
 between games stay in the port. `scene_frame.h` and `scene_pair.h` declare the ones they call (`new_tri`, `polygon`,
 `pairable`, `otri_find`, `lerp_p` ...): a port defines each under that name, and one that is missing or has another
-signature does not build.
+signature does not build. `scene_line.h` is optional: it is a ready `line`, which draws a diagonal line in the in-between
+on the pixels where the GL renderer draws it above 1x. A port includes it in place of its own `line`.
 
 Where games differ inside a shared function by a line, that line is a `SCENE_*` macro or a one-line function the port
 defines before the include; each header's comment lists its own. They are settled when the port is compiled, so a game
