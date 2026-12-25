@@ -13,7 +13,7 @@ for f in "$out/font.c" "$ui/src/common/recomp_runtime_ui.c" "$ui/src/common/laun
   "${CC:-clang}" -O1 -I"$ui/src" -c "$f" -o "$out/$(basename "$f" .c).o"
 done
 "${CXX:-clang++}" -std=c++17 -O2 -Wall -Wextra -I"$here/menu" -I"$ui/src" -I"$ui/src/third_party/imgui" \
-  "$here"/tests/menu_preview.cpp "$here"/menu/*.cpp "$out"/*.o -o "$out/menu_preview.exe"
+  "$here"/tests/menu_preview.cpp "$here"/menu/menu_*.cpp "$here"/menu/look_syphon_filter.cpp "$here"/menu/look_syphon_filter_style.cpp "$out"/*.o -o "$out/menu_preview.exe"
 "$out/menu_preview.exe" "$out"
 "$py" - "$out" <<'PY'
 import glob, os, struct, sys, zlib

@@ -130,12 +130,21 @@ PSX_MOD_CONSTRUCTOR(sfN_register_game_menu) {
 }
 ```
 
-Colours, sizes and positions are the table at the top of each `look_*.cpp`, in 1280 x 720 units. After a change,
-The look also decides the pages, their settings, names and help texts (`RecompUiPsxMenuRow`). `game_rows` are the port's
+Colours, sizes and positions are the table in `look_syphon_filter_style.h`, in 1280 x 720 units. The look also decides the pages, their settings, names and help texts (`RecompUiPsxMenuRow`). `game_rows` are the port's
 own options for the page "Game"; `src/sf1_game_menu.c` in the Syphon Filter 1 port is an example.
 
 `tests/menu_preview.sh <recomp-ui> <out>` draws the pages as PNG files. All art is drawn by the code: no game art. The
 menu needs a recomp-ui with `RECOMP_UI_PSX_MENU_HAS_LOOK`.
+
+Two more screens can have the same style, each registered in the same constructor:
+
+```c
+psx_savestate_menu_set_painter(port_savestate_look_syphon_filter());   /* psx_savestate_menu.h, PSXRecomp */
+recomp_launcher_set_look(port_launcher_look_syphon_filter());          /* common/launcher_look.h, recomp-ui */
+```
+
+The save states screen is painted whole, like the menu. The launcher keeps its own layout and sharp text: the look gives
+it colours, the font with small capitals, the frame behind the page and the picture in the empty cover slot.
 
 ## Smooth Motion scene core
 

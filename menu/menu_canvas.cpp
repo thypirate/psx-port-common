@@ -126,6 +126,14 @@ void Canvas::stroke(const Path &path, bool closed, float width, Color c) {
     });
 }
 
+void Canvas::image(float x, float y, const uint32_t *argb, int w, int h) {
+    const int x0 = (int)x / p_, y0 = (int)y / p_;
+    for (int j = 0; j < h; ++j)
+        for (int i = 0; i < w; ++i)
+            if (x0 + i >= 0 && x0 + i < w_ && y0 + j >= 0 && y0 + j < h_)
+                px_[(size_t)(y0 + j) * (size_t)w_ + (size_t)(x0 + i)] = argb[(size_t)j * (size_t)w + (size_t)i] | 0xFF000000u;
+}
+
 void Canvas::ring(float cx, float cy, float r, float width, Color c) {
     const float o = r + width;
     each(cx - o, cy - o, cx + o, cy + o, [&](size_t at, float x, float y) {

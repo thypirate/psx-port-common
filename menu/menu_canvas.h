@@ -70,6 +70,9 @@ public:
     void text(const Font &font, const std::string &text, float x, float y, float size, float embolden, Color c,
               Align align = Align::Left);
 
+    /* One sample of an ARGB picture per picture pixel, top left at x, y. */
+    void image(float x, float y, const uint32_t *argb, int w, int h);
+
 private:
     template <class F> void each(float x0, float y0, float x1, float y1, F f);
     template <class F> void area(const std::vector<Path> &contours, F f);
