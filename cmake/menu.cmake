@@ -4,21 +4,26 @@
 #
 #   include("${CMAKE_CURRENT_SOURCE_DIR}/port-common/cmake/menu.cmake")
 #   psx_port_add_menu_look(psx-runtime syphon_filter michroma)     # look, then the fonts it uses
+#   psx_port_add_menu_look(psx-runtime porsche_challenge kanit_mediumitalic kanit_semibolditalic kanit_extrabolditalic)
+#   psx_port_add_menu_look(psx-runtime spider_man kronaone selawik_semibold)
+#   psx_port_add_menu_look(psx-runtime circuit_breakers oxanium_semibold oxanium_extrabold)
 #
 # and in one of the port's sources, a constructor that passes port_menu_look_<look>() (menu_looks.h) to
-# recomp_ui_psx_menu_set_look(). The font is built into the exe, so nothing has to be staged next to it. recomp-ui/ is
+# recomp_ui_psx_menu_set_look(), and the look's save states screen and launcher to the two calls named in menu_looks.h. The font is built into the exe, so nothing has to be staged next to it. recomp-ui/ is
 # taken from the port's root (its headers and the stb_truetype copy it vendors).
 
 set(_PSX_PORT_MENU_DIR "${CMAKE_CURRENT_LIST_DIR}/../menu")
 get_filename_component(_PSX_PORT_MENU_DIR "${_PSX_PORT_MENU_DIR}" ABSOLUTE)
 
-# <binary dir>/port_menu_fonts/<name>.c: the font file as port_menu_font_<name>[] and its size.
+# <binary dir>/port_menu_fonts/<name>.c: the font file as port_menu_font_<name>[] and its size. The name is the file's in
+# lower case: "michroma" for Michroma-Regular.ttf, "kanit_mediumitalic" for one of several files of a family.
 function(_psx_port_menu_font name out)
     file(GLOB _ttf "${_PSX_PORT_MENU_DIR}/fonts/*.ttf")
     foreach(_file IN LISTS _ttf)
         get_filename_component(_stem "${_file}" NAME_WE)
         string(TOLOWER "${_stem}" _stem)
-        string(REGEX REPLACE "-.*" "" _stem "${_stem}")
+        string(REGEX REPLACE "-regular$" "" _stem "${_stem}")
+        string(REPLACE "-" "_" _stem "${_stem}")
         if(_stem STREQUAL name)
             set(_font "${_file}")
         endif()
@@ -51,7 +56,9 @@ function(psx_port_add_menu_look target look)
         message(FATAL_ERROR "psx_port_add_menu_look: no look '${look}' (${_src})")
     endif()
     file(GLOB _parts CONFIGURE_DEPENDS "${_PSX_PORT_MENU_DIR}/look_${look}_*.cpp")
-    target_sources(${target} PRIVATE "${_src}" ${_parts} "${_PSX_PORT_MENU_DIR}/menu_canvas.cpp" "${_PSX_PORT_MENU_DIR}/menu_state.cpp")
+    target_sources(${target} PRIVATE "${_src}" ${_parts} "${_PSX_PORT_MENU_DIR}/menu_canvas.cpp"
+        "${_PSX_PORT_MENU_DIR}/menu_look.cpp" "${_PSX_PORT_MENU_DIR}/menu_state.cpp"
+        "${_PSX_PORT_MENU_DIR}/menu_states.cpp")
     foreach(_name IN LISTS ARGN)
         _psx_port_menu_font(${_name} _font_c)
         target_sources(${target} PRIVATE "${_font_c}")

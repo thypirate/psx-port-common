@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
 
 #define STBTT_STATIC
 #define STB_TRUETYPE_IMPLEMENTATION
@@ -22,7 +24,7 @@ struct Font::Info { stbtt_fontinfo f; };
 static const int kPad = 4;            /* SDF margin, units */
 static const float kSdfStep = 24.0f;  /* SDF levels per unit of distance */
 
-Font::Font(const unsigned char *data, unsigned size) : info_(new Info) {
+Font::Font(const unsigned char *data, unsigned size, bool small_caps) : info_(new Info), small_caps_(small_caps) {
     ok_ = data && size > 12 && stbtt_InitFont(&info_->f, data, stbtt_GetFontOffsetForIndex(data, 0));
 }
 Font::~Font() { delete info_; }
@@ -34,13 +36,22 @@ float Font::middle_to_baseline(float size) const {
     return (float)(a + d) * 0.5f * stbtt_ScaleForMappingEmToPixels(&info_->f, size);
 }
 
-template <class F> float Font::layout(const std::string &text, float size, F each) const {
+float Font::snapped_baseline(float middle, float size) const {
+    if (!ok_) return middle;
+    int a, d, gap;
+    stbtt_GetFontVMetrics(&info_->f, &a, &d, &gap);
+    const float scale = stbtt_ScaleForMappingEmToPixels(&info_->f, size);
+    const float up = std::round((float)a * scale), down = std::round((float)-d * scale);
+    return std::round(middle - (up + down) * 0.5f) + up;
+}
+
+template <class F> float Font::layout(const std::string &text, float size, float spacing, F each) const {
     if (!ok_) return 0;
     float x = 0;
     int before = 0;
     for (char ch : text) {
         int c = (unsigned char)ch;
-        const bool small = c >= 'a' && c <= 'z';
+        const bool small = small_caps_ && c >= 'a' && c <= 'z';
         if (small) c -= 'a' - 'A';
         const float s = small ? size * 0.7f : size;
         const float scale = stbtt_ScaleForMappingEmToPixels(&info_->f, s);
@@ -49,14 +60,14 @@ template <class F> float Font::layout(const std::string &text, float size, F eac
         each(g, s, x);
         int advance, bearing;
         stbtt_GetGlyphHMetrics(&info_->f, g, &advance, &bearing);
-        x += (float)advance * scale;
+        x += (float)advance * scale + spacing;
         before = g;
     }
     return x;
 }
 
-float Font::width(const std::string &text, float size) const {
-    return layout(text, size, [](int, float, float) {});
+float Font::width(const std::string &text, float size, float spacing) const {
+    return layout(text, size, spacing, [](int, float, float) {});
 }
 
 const Font::Glyph &Font::glyph(int index, float size) const {
@@ -93,6 +104,80 @@ float segment_distance(Point p, Point a, Point b) {
     return std::hypot(p.x - a.x - dx * t, p.y - a.y - dy * t);
 }
 
+/* ---- paths ---- */
+std::vector<Contour> svg_path(const char *d) {
+    std::vector<Contour> out;
+    Point at{0, 0}, start{0, 0}, control{0, 0};
+    char op = 0, before = 0;
+    auto number = [&] {
+        while (*d == ' ' || *d == ',') ++d;
+        char *end;
+        const float v = std::strtof(d, &end);
+        d = end;
+        return v;
+    };
+    auto to = [&](Point p) { out.back().points.push_back(p); at = p; };
+    while (true) {
+        while (*d == ' ' || *d == ',') ++d;
+        if (!*d) return out;
+        if (std::strchr("MmLlHhVvQqTtCcSsZz", *d)) op = *d++;
+        const bool relative = op >= 'a';
+        const char kind = relative ? (char)(op - 'a' + 'A') : op;
+        const Point o = relative ? at : Point{0, 0};
+        auto point = [&] { const float x = number(), y = number(); return Point{o.x + x, o.y + y}; };
+        if (kind == 'M') {
+            out.push_back({{}, false});
+            to(start = point());
+            op = relative ? 'l' : 'L';  /* more numbers are lines */
+        } else if (kind == 'L') {
+            to(point());
+        } else if (kind == 'H') {
+            to({o.x + number(), at.y});
+        } else if (kind == 'V') {
+            to({at.x, o.y + number()});
+        } else if (kind == 'Z') {
+            out.back().closed = true;
+            at = start;
+            op = 0;
+        } else if (kind == 'Q' || kind == 'T' || kind == 'C' || kind == 'S') {
+            const bool cubic = kind == 'C' || kind == 'S';
+            const bool goes_on = cubic ? before == 'C' || before == 'S' : before == 'Q' || before == 'T';
+            const Point mirror = goes_on ? Point{2 * at.x - control.x, 2 * at.y - control.y} : at;
+            const Point a = at, b = kind == 'S' || kind == 'T' ? mirror : point();
+            const Point c = cubic ? point() : b, e = point();
+            for (int i = 1; i <= 32; ++i) {
+                const float t = (float)i / 32, u = 1 - t;
+                if (cubic) to({u * u * u * a.x + 3 * u * u * t * b.x + 3 * u * t * t * c.x + t * t * t * e.x,
+                               u * u * u * a.y + 3 * u * u * t * b.y + 3 * u * t * t * c.y + t * t * t * e.y});
+                else to({u * u * a.x + 2 * u * t * b.x + t * t * e.x, u * u * a.y + 2 * u * t * b.y + t * t * e.y});
+            }
+            control = c;
+        } else {
+            return out;  /* not a path this reads */
+        }
+        before = kind;
+    }
+}
+
+Path outline(const Path &line, float width) {
+    const size_t n = line.size();
+    Path left, right;
+    for (size_t i = 0; i < n; ++i) {
+        /* The corner lies on both edges' offset lines. */
+        auto normal = [&](size_t k) {
+            const float dx = line[k + 1].x - line[k].x, dy = line[k + 1].y - line[k].y, len = std::hypot(dx, dy);
+            return Point{-dy / len, dx / len};
+        };
+        const Point a = normal(i ? i - 1 : 0), b = normal(i + 1 < n ? i : n - 2);
+        const float k = width * 0.5f / (1 + a.x * b.x + a.y * b.y);
+        const Point m{(a.x + b.x) * k, (a.y + b.y) * k};
+        left.push_back({line[i].x + m.x, line[i].y + m.y});
+        right.push_back({line[i].x - m.x, line[i].y - m.y});
+    }
+    left.insert(left.end(), right.rbegin(), right.rend());
+    return left;
+}
+
 void Canvas::clear(Color c) { std::fill(px_.begin(), px_.end(), 0xFF000000u | c); }
 
 void Canvas::rect(float x, float y, float w, float h, Color c) {
@@ -110,20 +195,67 @@ void Canvas::frame(float x, float y, float w, float h, float b, Color c) {
     rect(x + w - b, y + b, b, h - 2 * b, c);
 }
 
-void Canvas::stroke(const Path &path, bool closed, float width, Color c) {
+void Canvas::stroke(const Path &path, bool closed, float width, Color c, float dash, float gap) {
     const size_t n = path.size();
     if (n < 2) return;
-    float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
-    for (Point p : path) {
+    struct Piece { Point a, b; float from, length; };
+    std::vector<Piece> pieces, near;
+    float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f, along = 0;
+    for (size_t i = 0; i < n; ++i) {
+        const Point p = path[i], q = path[(i + 1) % n];
         x0 = std::min(x0, p.x); x1 = std::max(x1, p.x);
         y0 = std::min(y0, p.y); y1 = std::max(y1, p.y);
+        if (i + 1 == n && !closed) break;
+        pieces.push_back({p, q, along, std::hypot(q.x - p.x, q.y - p.y)});
+        along += pieces.back().length;
     }
+    const float reach = width * 0.5f + 1;
+    float row = -1e9f;
     each(x0 - width, y0 - width, x1 + width, y1 + width, [&](size_t at, float x, float y) {
-        float d = 1e9f;
-        for (size_t i = 0; i + (closed ? 0 : 1) < n; ++i) d = std::min(d, segment_distance({x, y}, path[i], path[(i + 1) % n]));
-        const float a = width * 0.5f - d + 0.5f;
-        if (a > 0) blend(px_[at], c, a);
+        if (y != row) {  /* only the pieces this row can touch */
+            row = y;
+            near.clear();
+            for (const Piece &p : pieces)
+                if (std::min(p.a.y, p.b.y) <= y + reach && std::max(p.a.y, p.b.y) >= y - reach) near.push_back(p);
+        }
+        float d = 1e9f, place = 0;
+        for (const Piece &p : near) {
+            const float s = segment_distance({x, y}, p.a, p.b);
+            if (s >= d) continue;
+            d = s;
+            if (dash > 0 && p.length > 0) place = p.from + ((x - p.a.x) * (p.b.x - p.a.x) + (y - p.a.y) * (p.b.y - p.a.y)) / p.length;
+        }
+        float a = width * 0.5f - d + 0.5f;
+        if (a <= 0) return;
+        if (dash > 0) {
+            const float t = std::fmod(place + dash + gap, dash + gap);
+            a = std::min(a, 1.0f) * std::min(1.0f, std::max(0.0f, std::max(std::min(t, dash - t), t - dash - gap) + 0.5f));
+        }
+        blend(px_[at], c, a);
     });
+}
+
+void Canvas::rounded(float x, float y, float w, float h, Radii r, Ink fill, float border, Color line) {
+    auto cover = [&](float px, float py, float inset) {
+        const float l = px - x - inset, t = py - y - inset, right = x + w - inset - px, b = y + h - inset - py;
+        const float radius = std::max(0.0f, (t < b ? (l < right ? r.tl : r.tr) : (l < right ? r.bl : r.br)) - inset);
+        const float dx = std::min(l, right), dy = std::min(t, b);
+        const float d = dx < radius && dy < radius ? radius - std::hypot(radius - dx, radius - dy) : std::min(dx, dy);
+        return std::min(1.0f, std::max(0.0f, d + 0.5f));
+    };
+    each(x, y, x + w, y + h, [&](size_t at, float sx, float sy) {
+        const float a = cover(sx, sy, 0);
+        if (a <= 0) return;
+        blend(px_[at], fill.c, a * fill.a);
+        if (border > 0) blend(px_[at], line, a - cover(sx, sy, border));
+    });
+}
+
+float Canvas::ellipse_cover(float dx, float dy, float rx, float ry) {
+    /* Distance to the edge along the gradient: exact enough within a unit of it. */
+    const float gx = dx / (rx * rx), gy = dy / (ry * ry), g = std::hypot(gx, gy);
+    const float f = dx * gx + dy * gy - 1;
+    return g > 0 ? std::min(1.0f, std::max(0.0f, 0.5f - f / (2 * g))) : 1.0f;
 }
 
 void Canvas::image(float x, float y, const uint32_t *argb, int w, int h) {
@@ -142,23 +274,26 @@ void Canvas::ring(float cx, float cy, float r, float width, Color c) {
     });
 }
 
-void Canvas::text(const Font &font, const std::string &text, float x, float y, float size, float embolden, Color c, Align align) {
-    if (align == Align::Center) x -= font.width(text, size) * 0.5f;
-    const float base = y + font.middle_to_baseline(size);
-    font.layout(text, size, [&](int index, float s, float dx) {
+void Canvas::text(const Font &font, const std::string &text, float x, float y, float size, Color c, const TextStyle &style, Align align) {
+    if (align != Align::Left) x -= font.width(text, size, style.spacing) * (align == Align::Center ? 0.5f : 1.0f);
+    const float base = style.snap ? font.snapped_baseline(y, size) : y + font.middle_to_baseline(size);
+    font.layout(text, size, style.spacing, [&](int index, float s, float dx) {
         const Font::Glyph &g = font.glyph(index, s);
         if (g.sdf.empty()) return;
         const float gx = x + dx + (float)g.xoff, gy = base + (float)g.yoff;
-        each(gx, gy, gx + (float)g.w, gy + (float)g.h, [&](size_t at, float sx, float sy) {
-            const float u = sx - gx - 0.5f, v = sy - gy - 0.5f;
+        const float top = style.slant * (base - gy), bottom = style.slant * (base - gy - (float)g.h);
+        each(gx + std::min(0.0f, bottom), gy, gx + (float)g.w + std::max(0.0f, top), gy + (float)g.h, [&](size_t at, float sx, float sy) {
+            const float u = sx - gx - 0.5f - style.slant * (base - sy), v = sy - gy - 0.5f;
             const int i = (int)std::floor(u), j = (int)std::floor(v);
             if (i < 0 || j < 0 || i + 1 >= g.w || j + 1 >= g.h) return;
             const float fu = u - (float)i, fv = v - (float)j;
             const unsigned char *p = &g.sdf[(size_t)j * (size_t)g.w + (size_t)i];
             const float level = ((float)p[0] * (1 - fu) + (float)p[1] * fu) * (1 - fv) +
                                 ((float)p[g.w] * (1 - fu) + (float)p[g.w + 1] * fu) * fv;
-            const float a = (level - 128.0f) / kSdfStep + embolden * 0.5f + 0.5f;
-            if (a > 0) blend(px_[at], c, a);
+            float a = (level - 128.0f) / kSdfStep + style.embolden * 0.5f + 0.5f;
+            if (style.line > 0) a = style.line * 0.5f - std::fabs(a - 0.5f) + 0.5f;
+            else if (style.blur > 0) a = 0.5f * std::erfc((0.5f - a) / (style.blur * 1.41421356f));
+            if (a > 0) blend(px_[at], c, std::min(1.0f, a) * style.alpha);
         });
     });
 }

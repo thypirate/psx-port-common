@@ -6,34 +6,29 @@
 #include "menu_looks.h"
 
 #include <algorithm>
-#include "common/launcher_look.h"
-#include "common/launcher_theme.h"
 #include "look_syphon_filter_style.h"
+#include "menu_launcher.h"
 
 namespace {
 using namespace port_menu;
 using namespace port_menu::syphon_filter;
 
-LngColor colour(Color c, float a = 1.0f) {
-    return lng_rgba((float)(c >> 16 & 255) / 255.0f, (float)(c >> 8 & 255) / 255.0f, (float)(c & 255) / 255.0f, a);
-}
-
 void theme(void *, LauncherTheme *t) {
-    t->background = t->background2 = colour(0x000000);
-    t->panel = colour(0x000000, 0.72f);  /* the grid stays visible, the text readable */
-    t->panel_hovered = colour(kPageOn);
-    t->control = colour(0x07060F);
-    t->control_hovered = colour(kRowOn);
-    t->border = colour(0x5F6BD8);
-    t->accent = colour(kOutline);
-    t->accent_dim = colour(kRowOn);
-    t->accent_text = colour(kBright);
-    t->accent2 = colour(kBright);
-    t->text = colour(0xC2C9FF);
-    t->text_muted = colour(kText);
-    t->good = colour(0x4FE36A);
-    t->warn = colour(0xF5B23C);
-    t->focus_ring = colour(kBright);
+    t->background = t->background2 = theme_colour(0x000000);
+    t->panel = theme_colour(0x000000, 0.72f);  /* the grid stays visible, the text readable */
+    t->panel_hovered = theme_colour(kPageOn);
+    t->control = theme_colour(0x07060F);
+    t->control_hovered = theme_colour(kRowOn);
+    t->border = theme_colour(0x5F6BD8);
+    t->accent = theme_colour(kOutline);
+    t->accent_dim = theme_colour(kRowOn);
+    t->accent_text = theme_colour(kBright);
+    t->accent2 = theme_colour(kBright);
+    t->text = theme_colour(0xC2C9FF);
+    t->text_muted = theme_colour(kText);
+    t->good = theme_colour(0x4FE36A);
+    t->warn = theme_colour(0xF5B23C);
+    t->focus_ring = theme_colour(kBright);
     t->radius_sm = t->radius_lg = 0.0f;
     t->font_body = 16.0f;
     t->focus_ring_width = 3.0f;
@@ -41,22 +36,11 @@ void theme(void *, LauncherTheme *t) {
     t->scanlines = 0;
 }
 
-int background(void *, unsigned *argb, int w, int h) {
-    Canvas c(w, h, kPixel);
-    draw_frame(c, (float)(w * kPixel), (float)(h * kPixel));
-    std::copy(c.pixels().begin(), c.pixels().end(), argb);
-    return 1;
-}
-
-int cover(void *, unsigned *argb, int w, int h) {
-    Canvas c(w, h, kPixel);
-    const float width = (float)(w * kPixel), height = (float)(h * kPixel);
+void cover(Canvas &c, float width, float height) {
     c.clear(0x000000);
     draw_grid(c, width, height);
     draw_scope(c, width / 2, height / 2, std::min(width, height) / 210.0f);
     c.frame(0, 0, width, height, 3, kScope);
-    std::copy(c.pixels().begin(), c.pixels().end(), argb);
-    return 1;
 }
 
 }  // namespace
@@ -70,7 +54,7 @@ extern "C" const RecompLauncherLook *port_launcher_look_syphon_filter(void) {
     look.margin = 60;
     look.border = 2.0f;
     look.theme = theme;
-    look.background = background;
-    look.cover = cover;
+    look.background = launcher_picture<kPixel, draw_frame>;
+    look.cover = launcher_picture<kPixel, cover>;
     return &look;
 }
