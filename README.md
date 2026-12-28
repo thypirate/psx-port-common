@@ -33,13 +33,20 @@ smooth-motion/            Smooth Motion (60 fps in-betweens): the part of the po
   scene_line.h            GP0 lines, for a port without a line function of its own (SF1, SF2, SF3)
   scene_pair.h            pairing two frames, the camera's motion, late triangles, screen fades: functions that call the
                           port's own
-menu/                     in-game menu looks: a port's own drawing of recomp-ui's in-game menu (C++, MIT; fonts SIL OFL)
+menu/                     menu looks: a port's own drawing of the in-game menu, save states and launcher (C++, MIT; fonts SIL OFL)
   look_syphon_filter.cpp  metal frame, scope and boxed pages (SF1, SF2, SF3)
-  menu_canvas.*           paints a low-resolution picture: shapes, small-caps text, noise; no graphics API
+  look_porsche_challenge.cpp  outlined title, night-blue band, pills joined by lines (Porsche Challenge)
+  look_spider_man.cpp     a wheel with hooked arms, the value in its middle (Spider-Man)
+  look_circuit_breakers.cpp   an arena floor where every setting is a disc (Circuit Breakers)
+  menu_look.*             what every look shares: the common pages' rows, drawing only what changed, line wrapping
+  look_<look>_style.*     a look's colours, sizes, fonts and shared shapes
+  look_<look>_states.cpp, look_<look>_launcher.cpp  its save states screen and its launcher
+  menu_states.*, menu_launcher.h  helpers for those two
+  menu_canvas.*           paints a low-resolution picture: shapes, curves, glows, text, noise; no graphics API
   menu_state.*            what a look shows, read from recomp-ui's menu
-  fonts/                  Michroma (SIL Open Font License 1.1, Michroma-OFL.txt)
+  fonts/                  Michroma, Kanit, Krona One, Oxanium and Selawik (SIL Open Font License 1.1, <font>-OFL.txt)
 cmake/menu.cmake          adds a look and its fonts to a port's executable
-tests/menu_preview.sh     draws every page of a look without a game and checks that the texts fit
+tests/menu_preview.sh     draws every screen of every look without a game; checks that the texts fit and the clicks land
 tools/sf_manifests.py     writes a port's manifests from the templates and its values; --check fails on drift
 tools/audit_exe.py        release check: the built exe holds no run of bytes from the player's disc or a retail BIOS
 tools/audit_release.py    package path and content checks, pinned from the ps1-recomp skill
@@ -131,13 +138,14 @@ PSX_MOD_CONSTRUCTOR(sfN_register_game_menu) {
 }
 ```
 
-Colours, sizes and positions are the table in `look_syphon_filter_style.h`, in 1280 x 720 units. The look also decides the pages, their settings, names and help texts (`RecompUiPsxMenuRow`). `game_rows` are the port's
-own options for the page "Game"; `src/sf1_game_menu.c` in the Syphon Filter 1 port is an example.
+Colours, sizes and positions are the table in `look_<look>_style.h`, in 1280 x 720 units. The look also decides the
+pages, their settings, names and help texts (`RecompUiPsxMenuRow`). `game_rows` are the port's own options for the page
+"Game"; `src/sf1_game_menu.c` in the Syphon Filter 1 port is an example.
 
-`tests/menu_preview.sh <recomp-ui> <out>` draws the pages as PNG files. All art is drawn by the code: no game art. The
+`tests/menu_preview.sh <recomp-ui> <psxrecomp> <out>` draws the screens as PNG files. All art is drawn by the code: no game art. The
 menu needs a recomp-ui with `RECOMP_UI_PSX_MENU_HAS_LOOK`.
 
-Two more screens can have the same style, each registered in the same constructor:
+Two more screens have the same style in every look, each registered in the same constructor:
 
 ```c
 psx_savestate_menu_set_painter(port_savestate_look_syphon_filter());   /* psx_savestate_menu.h, PSXRecomp */

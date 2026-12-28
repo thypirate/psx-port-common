@@ -1,19 +1,28 @@
 #!/usr/bin/env bash
-# Draws every page of the shared menu looks without a game: tests/menu_preview.sh <recomp-ui checkout> <out dir>
+# Draws every page of the shared menu looks, their save states and their launcher pictures without a game:
+# tests/menu_preview.sh <recomp-ui checkout> <psxrecomp checkout> <out dir>
 # Needs a C and C++ compiler (CC, CXX; default clang) and python3 (PYTHON). Writes <out dir>/*.png.
 set -euo pipefail
-here="$(cd "$(dirname "$0")/.." && pwd)"; ui="$1"; out="$2"; mkdir -p "$out"
+here="$(cd "$(dirname "$0")/.." && pwd)"; ui="$1"; psx="$2"; out="$3"; mkdir -p "$out"
 py="${PYTHON:-python3}"
-"$py" - "$here/menu/fonts/Michroma-Regular.ttf" "$out/font.c" <<'PY'
-import sys
-d = open(sys.argv[1], 'rb').read()
-open(sys.argv[2], 'w').write('const unsigned char port_menu_font_michroma[]={%s};\nconst unsigned port_menu_font_michroma_size=%d;\n' % (','.join(map(str, d)), len(d)))
+"$py" - "$here/menu/fonts" "$out/font.c" <<'PY'
+import glob, os, sys
+with open(sys.argv[2], 'w') as o:
+    for p in sorted(glob.glob(os.path.join(sys.argv[1], '*.ttf'))):
+        n = os.path.basename(p)[:-4].lower().replace('-regular', '').replace('-', '_')  # as cmake/menu.cmake names it
+        d = open(p, 'rb').read()
+        o.write('const unsigned char port_menu_font_%s[]={%s};\nconst unsigned port_menu_font_%s_size=%d;\n' % (n, ','.join(map(str, d)), n, len(d)))
 PY
+inc=(-I"$here/menu" -I"$ui/src" -I"$ui/src/third_party/imgui" -I"$psx/runtime/include")
+jobs=()
 for f in "$out/font.c" "$ui/src/common/recomp_runtime_ui.c" "$ui/src/common/launcher_theme_overrides.c" "$ui/src/common/recomp_runtime_settings.c"; do
-  "${CC:-clang}" -O1 -I"$ui/src" -c "$f" -o "$out/$(basename "$f" .c).o"
+  "${CC:-clang}" -O1 -I"$ui/src" -c "$f" -o "$out/$(basename "$f" .c).o" & jobs+=($!)
 done
-"${CXX:-clang++}" -std=c++17 -O2 -Wall -Wextra -I"$here/menu" -I"$ui/src" -I"$ui/src/third_party/imgui" \
-  "$here"/tests/menu_preview.cpp "$here"/menu/menu_*.cpp "$here"/menu/look_syphon_filter.cpp "$here"/menu/look_syphon_filter_style.cpp "$out"/*.o -o "$out/menu_preview.exe"
+for f in "$here"/tests/menu_preview.cpp "$here"/menu/menu_*.cpp "$here"/menu/look_*.cpp; do
+  "${CXX:-clang++}" -std=c++17 -O2 -Wall -Wextra "${inc[@]}" -c "$f" -o "$out/$(basename "$f" .cpp).o" & jobs+=($!)
+done
+for j in "${jobs[@]}"; do wait "$j"; done
+"${CXX:-clang++}" "$out"/*.o -o "$out/menu_preview.exe"
 "$out/menu_preview.exe" "$out"
 "$py" - "$out" <<'PY'
 import glob, os, struct, sys, zlib

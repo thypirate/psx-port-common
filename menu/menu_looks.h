@@ -20,6 +20,16 @@ struct RecompLauncherLook;
 const struct RecompUiPsxMenuLook *port_menu_look_syphon_filter(const struct RecompUiPsxMenuRow *game_rows, int count);
 const struct PsxSavestateMenuPainter *port_savestate_look_syphon_filter(void);
 const struct RecompLauncherLook *port_launcher_look_syphon_filter(void);
+/* The other ports: the same three screens, same use of game_rows. */
+const struct RecompUiPsxMenuLook *port_menu_look_porsche_challenge(const struct RecompUiPsxMenuRow *game_rows, int count);
+const struct PsxSavestateMenuPainter *port_savestate_look_porsche_challenge(void);
+const struct RecompLauncherLook *port_launcher_look_porsche_challenge(void);
+const struct RecompUiPsxMenuLook *port_menu_look_spider_man(const struct RecompUiPsxMenuRow *game_rows, int count);
+const struct PsxSavestateMenuPainter *port_savestate_look_spider_man(void);
+const struct RecompLauncherLook *port_launcher_look_spider_man(void);
+const struct RecompUiPsxMenuLook *port_menu_look_circuit_breakers(const struct RecompUiPsxMenuRow *game_rows, int count);
+const struct PsxSavestateMenuPainter *port_savestate_look_circuit_breakers(void);
+const struct RecompLauncherLook *port_launcher_look_circuit_breakers(void);
 #ifdef __cplusplus
 }
 #endif

@@ -5,8 +5,7 @@
 
 #include <algorithm>
 #include "look_syphon_filter_style.h"
-#include "menu_state.h"
-#include "recomp_ui_psx_menu.h"
+#include "menu_look.h"
 
 namespace {
 using namespace port_menu;
@@ -58,22 +57,8 @@ void draw_menu(Canvas &c, const Font &f, const State &s) {
     }
 }
 
-int render(void *, RecompRuntimeUi *ui, unsigned *argb, int restart_pending) {
-    static const Canvas background = [] { Canvas c(kWidth / kPixel, kHeight / kPixel, kPixel); draw_background(c); return c; }();
-    static State drawn;
-    State s = read_state(ui, restart_pending != 0);
-    if (s == drawn) return 0;
-    Canvas c = background;
-    draw_menu(c, font(), s);
-    std::copy(c.pixels().begin(), c.pixels().end(), argb);
-    drawn = std::move(s);
-    return 1;
-}
-
-/* What a click at a picture pixel means: the same places draw_menu() uses. */
-int hit(void *, RecompRuntimeUi *ui, int px, int py, int *index) {
-    const float x = (float)(px * kPixel), y = (float)(py * kPixel);
-    const State s = read_state(ui, false);
+/* What a click means: the same places draw_menu() uses. */
+int hit(const State &s, float x, float y, int *index) {
     if (x >= kPagesX && x < kPagesX + kPageWidth) {
         for (size_t i = 0; i < s.pages.size(); ++i) {
             const float top = kPagesTop + page_step(s) * (float)i;
@@ -95,45 +80,10 @@ int hit(void *, RecompRuntimeUi *ui, int px, int py, int *index) {
     return RECOMP_UI_PSX_MENU_HIT_NONE;
 }
 
-/* ---- the pages every Syphon Filter port has ---- */
-const char *const kWindowSize[] = {"1x", "2x", "3x", "4x"};
-const char *const kSmoothing[] = {"Game default", "Smooth", "Sharp"};
-RecompUiPsxMenuRow row(const char *page, const char *label, const char *help, const char *key) {
-    RecompUiPsxMenuRow r{};
-    r.page = page; r.label = label; r.help = help; r.key = key;
-    return r;
-}
-std::vector<RecompUiPsxMenuRow> make_rows(const RecompUiPsxMenuRow *game, int count) {
-    std::vector<RecompUiPsxMenuRow> v = {
-        row("Display", "Fullscreen", "Windowed, borderless or exclusive fullscreen.", "display.fullscreen"),
-        row("Display", "Window size", "Window width in steps of 320 pixels. Windowed mode only.", "display.window_scale"),
-        row("Display", "Scanlines", "Dark gaps between display lines, like a CRT.", "display.scanlines"),
-        row("Display", "Smoothing", "Smooth blends pixels. Sharp keeps hard edges.", "display.smoothing"),
-        row("Display", "Dithering", "Off shows true colour. Console is the original pattern.", "display.dithering"),
-        row("Graphics", "Renderer", "Applies with a restart when the menu closes.", "graphics.renderer"),
-        row("Graphics", "Internal resolution", "Higher is sharper and uses more GPU.", "graphics.internal_resolution"),
-        row("Graphics", "PGXP precision", "Steadier 3D: polygons stop wobbling. Applies with a quick restart.", "graphics.pgxp"),
-        row("Graphics", "Antialiasing", "Smooths the jagged edges of the finished picture.", "graphics.antialiasing"),
-        row("Graphics", "CRT filter", "A period TV look. Applies with a quick restart.", "graphics.crt_filter"),
-        row("Audio", "Volume", "How loud the game plays.", "audio.volume"),
-    };
-    v[1].choices = kWindowSize; v[1].choice_count = 4;
-    v[3].choices = kSmoothing; v[3].choice_count = 3;
-    v.back().step = 10;
-    v.insert(v.end(), game, game + count);
-    v.push_back(row("System", "Pause in menu", "Stop the game while this menu is open.", "system.pause_in_menu"));
-    v.push_back(row("System", "Restart game", "Start again from the boot screen. Unsaved progress is lost.", "system.restart_game"));
-    v.push_back(row("System", "Return to launcher", "Close the game and go back to the launcher.", "system.return_to_launcher"));
-    v.push_back(row("System", "Quit", "Close the game.", "system.quit"));
-    return v;
-}
+const Painting kPainting = {kWidth, kHeight, kPixel, [](Canvas &c) { draw_background(c); }, [](Canvas &c, const State &s) { draw_menu(c, font(), s); }, hit};
 
 }  // namespace
 
 extern "C" const RecompUiPsxMenuLook *port_menu_look_syphon_filter(const RecompUiPsxMenuRow *game_rows, int count) {
-    static std::vector<RecompUiPsxMenuRow> rows;
-    static RecompUiPsxMenuLook look;
-    rows = make_rows(game_rows, game_rows ? count : 0);
-    look = {kWidth / kPixel, kHeight / kPixel, render, nullptr, rows.data(), (int)rows.size(), hit};
-    return &look;
+    return make_look(kPainting, game_rows, count);
 }
