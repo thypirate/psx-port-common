@@ -109,8 +109,7 @@ if exist "packaging\windows\HOW_TO_RUN.txt" copy /y "packaging\windows\HOW_TO_RU
 
 echo.
 echo Done. The game is in "%CD%\build-release". See HOW_TO_RUN.txt there.
-echo Start it with @EXE_NAME@.exe in that folder (it opens now).
-explorer /select,"%CD%\build-release\@EXE_NAME@.exe"
+echo Start it with @EXE_NAME@.exe in that folder.
 pause
 exit /b 0
 
