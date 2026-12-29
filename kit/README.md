@@ -20,6 +20,20 @@ The reusable workflows are in `.github/workflows/`: `kit-release.yml` (the port'
 `kit-check-release.yml` (the port's `check-release.yml`). Pin them to the commit the port's `port-common/` submodule
 pins, so the workflow and the scripts it runs come from the same commit.
 
+## Build flavor
+
+The CMake options of every player build are in one file of the port, `packaging/kit/cmake_options.txt`. These all pass it
+to `psxrecomp_cli.py rebuild --cmake-options-file`: `Build_From_Disc.cmd`, `build_from_disc.sh`, `build_kit_cache.sh`,
+`test_build.sh`, the compile check in `kit-release.yml` and the setup launcher's wizard (`codegen_setup.c`'s
+`rebuild_cmake_options_file`).
+
+- `rebuild` applies the `windows:` lines on Windows only. Link-time optimisation (`windows: -DPSX_RUNTIME_IPO=ON`) is
+  such a line: Linux builds with the player's own compiler, and no test builds the game code there.
+- `-DPSX_MOD_DEVELOPER_CHANNEL=OFF` keeps the mod developer channel off, so mod features labelled
+  `channel = "developer"` never reach players.
+- `check_kit_options.py` fails when the effective options of one path drift from the others. Run it after a change to
+  the file or to any of those paths.
+
 ## Validation
 
 Packaging and release checks need Python 3.9 or later with its standard library. The Bash entry points select
