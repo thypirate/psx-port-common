@@ -2,7 +2,7 @@
  * without holes. Shared by the three ports; each port passes a table of its game's values (sf_character_geometry.c
  * says what the module does).
  *
- * Package options read: "mode" (corrected / original / smooth / anchored), "depth" and "weld" (true / false). */
+ * Package options read: "character_mode" (corrected / original), "depth" and "weld" (true / false). */
 #ifndef SF_CHARACTER_GEOMETRY_H
 #define SF_CHARACTER_GEOMETRY_H
 
@@ -10,7 +10,6 @@
 
 /* What a hook site does. */
 enum sf_character_geometry_site_kind {
-    SF_CG_ANCHOR,       /* first instruction of a character draw: take the model's shared sub-pixel shift */
     SF_CG_VERTEX,       /* right after a vertex store of a textured packet: slot = index into vertex_offsets */
     SF_CG_FLAT,         /* right after a flat-coloured triangle is complete: flat_offsets, never depth marked */
     SF_CG_OBJECT_ENTRY, /* entry of the object renderer (held guns and other carried objects) */
@@ -33,8 +32,7 @@ typedef struct sf_character_geometry_config {
     const char* package_text; /* package name and version in the console line */
     /* Test overrides (environment variable names). */
     const char* env_pgxp;     /* =1: corrected */
-    const char* env_geometry; /* corrected / original / anchor / smooth */
-    const char* env_expand;   /* smooth mode's growth in native pixels */
+    const char* env_geometry; /* corrected / original */
     const char* env_depth;    /* 0/1: character depth test */
     int weld_default_on;      /* 1: weld on unless the option is "false"; 0: off unless it is "true" */
     /* Character packets: the register holding the packet being built and the offsets of the stored vertices. */
