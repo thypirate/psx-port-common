@@ -176,8 +176,26 @@ static void polygon(struct CPUState* cpu, uint32_t pc) {
 static double det3(const Proj* a, const Proj* b, const Proj* c) {
     return a->x * (b->y * c->z - b->z * c->y) - a->y * (b->x * c->z - b->z * c->x) + a->z * (b->x * c->y - b->y * c->x);
 }
+/* Does the ray meet triangle a b c in front of the camera, whichever way the triangle faces? */
+static int meets(const Proj* a, const Proj* b, const Proj* c, const Proj* ray) {
+    const double d = det3(a, b, c);
+    return d != 0 && det3(a, b, ray) * d >= 0 && det3(b, c, ray) * d >= 0 && det3(c, a, ray) * d >= 0;
+}
+/* Does this polygon hide the whole picture? The ray through every picture corner has to meet it. With the camera almost
+ * in the polygon's plane the two halves of a quad can face opposite ways, so each half is tested on its own. The picture
+ * is 320x240 around the GTE's screen offset; a shorter one (split screen) can only be found hidden less often. */
+static int hides_picture(const struct CPUState* cpu) {
+    const double ofx = (int32_t)cpu->gte_ctrl[24] / 65536.0, ofy = (int32_t)cpu->gte_ctrl[25] / 65536.0;
+    for (unsigned i = 0; i < 4; i++) {
+        const Proj ray = {ofx + (i & 1 ? 160 : -160), ofy + (i & 2 ? 120 : -120), 1, 0};
+        if (!meets(&proj[0], &proj[1], &proj[2], &ray) && (poly_n != 4 || !meets(&proj[2], &proj[1], &proj[3], &ray)))
+            return 0;
+    }
+    return 1;
+}
 /* The facing branch: MAC0 of NCLIP on the clamped corners; a front face whose clamped corner flipped the winding was
- * sent to the back-face path and dropped. */
+ * sent to the back-face path and dropped. One that would hide the whole picture stays dropped: a scripted camera can sit
+ * right in front of a wall that the game never drew, and the scene behind it has to stay visible. */
 static void facing(struct CPUState* cpu, uint32_t pc) {
     (void)pc;
     fire[F_FACING]++;
@@ -185,9 +203,10 @@ static void facing(struct CPUState* cpu, uint32_t pc) {
         return;
     const double d = det3(&proj[0], &proj[1], &proj[2]);
     const int32_t mac0 = (int32_t)cpu->gpr[C->reg_mac0];
-    if (d > 0 && mac0 < 0)
-        cpu->gpr[C->reg_mac0] = 1, refaced++;
-    else if (d < 0 && mac0 >= 0)
+    if (d > 0 && mac0 < 0) {
+        if (!hides_picture(cpu))
+            cpu->gpr[C->reg_mac0] = 1, refaced++;
+    } else if (d < 0 && mac0 >= 0)
         cpu->gpr[C->reg_mac0] = (uint32_t)-1, refaced++;
 }
 
