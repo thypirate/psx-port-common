@@ -8,8 +8,8 @@
 #
 #   scripts/test_build.sh [--wait SHA] [--log FILE]
 #
-# .githooks/pre-push starts this in the background after every push to main (git config core.hooksPath .githooks;
-# <ENV_PREFIX>_NO_TEST_BUILD=1 git push skips it). --wait SHA first waits up to 15 minutes for the push to reach GitHub;
+# .githooks/pre-push starts this in the background after every push to main once a clone enables it (port-common/docs/RELEASING.md,
+# "Test build after every push"; <ENV_PREFIX>_NO_TEST_BUILD=1 git push skips it). --wait SHA first waits up to 15 minutes for the push to reach GitHub;
 # --log appends all output to FILE.
 #
 # Needs the disc and BIOS in disc/ and bios/ (hard-linked into the checkout, never copied or uploaded) and the

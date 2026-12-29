@@ -57,6 +57,8 @@ tools/smooth_gate.py      Smooth Motion identity gate: two builds draw the same 
 tools/check_skills_sync.py  fails when a pinned copy differs from the skill's script
 kit/                      the release-kit pipeline: kit packaging, setup launcher, kit cache, release checks, player
                           script templates, local playtest zip (kit/README.md); each port keeps packaging/port.env
+docs/RELEASING.md         how every port makes, tests and publishes a release
+docs/BEETLE_ON_WINDOWS.md  the Beetle PSX reference: build and run it on Windows
 .github/workflows/kit-release.yml        reusable workflow: build, verify and publish a port's build kits
 .github/workflows/kit-check-release.yml  reusable workflow: check a port's published release
 ```
