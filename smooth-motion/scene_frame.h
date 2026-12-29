@@ -22,6 +22,7 @@
 #include <stdlib.h>
 #include <time.h>
 #include "gpu_gl_renderer.h"
+#include "gpu_primitive_reject.h"
 #include "pgxp.h"
 #include "presentation_gpu.h"
 #include "scene_tags.h"
@@ -150,14 +151,8 @@ static void native_position(Tri* t, int k, uint32_t addr, uint32_t word, P3* p) 
 }
 /* The PS1 GPU skips a triangle wider than 1023 or taller than 511 pixels (each half of a quad on its own). */
 static int oversize(const Tri* t) {
-    int lo_x = t->sx[0], hi_x = t->sx[0], lo_y = t->sy[0], hi_y = t->sy[0];
-    for (int k = 1; k < 3; k++) {
-        if (t->sx[k] < lo_x) lo_x = t->sx[k];
-        if (t->sx[k] > hi_x) hi_x = t->sx[k];
-        if (t->sy[k] < lo_y) lo_y = t->sy[k];
-        if (t->sy[k] > hi_y) hi_y = t->sy[k];
-    }
-    return hi_x - lo_x > 1023 || hi_y - lo_y > 511;
+    const int32_t x[3] = {t->sx[0], t->sx[1], t->sx[2]}, y[3] = {t->sy[0], t->sy[1], t->sy[2]};
+    return psx_gpu_triangle_oversize(x, y, 0, 1, 2);
 }
 
 /* A frame's positions by tag, and its subdivision corners by tag. */
