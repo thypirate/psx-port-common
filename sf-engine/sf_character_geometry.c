@@ -9,17 +9,13 @@
  * exact positions), which this module requests from the runtime at activation, plus the PGXP vertex weld; characters
  * stay fully corrected ("corrected", the default).
  *
- * The other modes act on every vertex the character renderers store into a packet, right after each store:
- * "original" snaps each one back onto the PS1 pixel while keeping its GTE depth (exact PS1 shape, perspective-
- * correct textures); "anchored" and "smooth" are experimental variants (below).
- * The launcher's Mods > Character Geometry > "mode" option picks corrected / original / anchored / smooth; its
- * "weld" option switches the PGXP vertex weld (gpu.h). Both can change on a running game. For test runs the
- * table's variables override the mode (env_geometry: corrected / original / anchor / smooth; env_pgxp=1:
- * corrected), env_expand the smooth growth, env_depth=0/1 the character depth test; PSX_PGXP_WELD the weld and
- * PSX_PGXP_CULLING the culling. Inert without geometry correction. */
+ * The "character_mode" option selects corrected or original geometry; original snaps each vertex back onto the PS1
+ * pixel while keeping its GTE depth (exact PS1 shape, perspective-correct textures). The "weld" option switches the
+ * PGXP vertex weld (gpu.h). Both can change on a running game. For test runs, env_geometry accepts corrected or
+ * original, env_pgxp=1 selects corrected, env_depth=0/1 controls the character depth test, and PSX_PGXP_WELD and
+ * PSX_PGXP_CULLING control the weld and culling. Inert without geometry correction. */
 #include "sf_character_geometry.h"
 
-#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,11 +26,7 @@
 
 static const sf_character_geometry_config* s_cfg;
 
-/* 0 = corrected (default), 1 = original PS1 shape, 2 = smooth: corrected and every character triangle grown by
- * env_expand native pixels (default 0.35) so the parts overlap (experimental, from before precise culling).
- * 3 = anchored (experimental): every vertex keeps its PS1 pixel plus ONE sub-pixel shift shared by the whole model
- * (the fraction of the model origin's exact projection, taken when the character draw starts): the model glides
- * instead of stepping a pixel at a time, and its shape stays the PS1's. */
+/* 0 = corrected (default), 1 = original PS1 shape. */
 static int s_char_native = 0;
 /* Character depth test: every character vertex is marked so the runtime's selective depth test sorts character
  * polygons among themselves. The scenery keeps the PS1's painter order and never writes depth, so none of the global
@@ -49,46 +41,15 @@ static int s_char_native = 0;
  * the game frames around them. Night vision's flat-coloured layers keep painter order (flat sites). Only a few
  * chin/collar pixels where low-poly parts interpenetrate sort differently from the PS1. */
 static int s_char_depth = 1;
-static float s_expand = 0.35f;
-static int32_t s_frac_x, s_frac_y; /* 16.16 fraction in [0,1) for the model being drawn */
-static uint32_t s_anchor_draws;
 
 static void place(struct CPUState* cpu, uint32_t off, int depth) {
     const uint32_t addr = cpu->gpr[s_cfg->packet_reg] + off;
     if (s_char_native == 1)
         psx_mod_pgxp_snap_keep_depth(addr); /* PS1 shape, perspective-correct textures */
-    else if (s_char_native == 2) psx_mod_pgxp_mark_expand(addr);
-    else if (s_char_native == 3) {
-        const uint32_t w = psx_mod_read_word(addr);
-        const int32_t x = (int32_t)(w << 21) >> 21, y = (int32_t)(w << 5) >> 21; /* GPU 11-bit fields */
-        if (x <= -1023 || x >= 1023 || y <= -1023 || y >= 1023)
-            psx_mod_pgxp_forget_word(addr); /* clamped: leave it to the stock path */
-        else
-            psx_mod_pgxp_set_position(addr, w, x * 65536 + s_frac_x, y * 65536 + s_frac_y);
-    }
     if (depth)
-        psx_mod_pgxp_mark_depth(addr); /* after the mode: set_position and snap rebuild the shadow */
+        psx_mod_pgxp_mark_depth(addr); /* after the mode: the snap rebuilds the shadow */
 }
 static void forget(struct CPUState* cpu, uint32_t off) { place(cpu, off, s_char_depth); }
-/* At the start of a character draw (first RTPT of the model), project the model origin (the
- * GTE translation) exactly; its fractional screen position is the model's shared shift. */
-static void anchor(struct CPUState* cpu, uint32_t a) {
-    (void)a;
-    if (s_char_native != 3)
-        return;
-    const uint32_t* c = cpu->gte_ctrl;
-    const double tz = (int32_t)c[7];
-    if (tz < 1) {
-        s_frac_x = s_frac_y = 0;
-        return;
-    }
-    const double h = (uint16_t)c[26];
-    const double sx = (int32_t)c[24] / 65536.0 + h * (int32_t)c[5] / tz;
-    const double sy = (int32_t)c[25] / 65536.0 + h * (int32_t)c[6] / tz;
-    s_frac_x = (int32_t)((sx - floor(sx)) * 65536.0) & 0xFFFF;
-    s_frac_y = (int32_t)((sy - floor(sy)) * 65536.0) & 0xFFFF;
-    s_anchor_draws++;
-}
 
 /* Objects carried by a character (a held gun) are not part of its model: the engine's object renderer draws them
  * (the instance's holder field = the character it is attached to, 0 for a free object). With the depth test on,
@@ -134,13 +95,11 @@ static void after_flat(struct CPUState* cpu, uint32_t a) {
     s_flat_tris++;
 }
 
-static const char* const k_mode_names[] = {"corrected", "original", "smooth", "anchored"};
+static const char* const k_mode_names[] = {"corrected", "original"};
 
 static int mode_from_text(const char* v, int fallback) {
     if (!v || !*v) return fallback;
     if (v[0] == 'o') return 1;
-    if (v[0] == 's') return 2;
-    if (v[0] == 'a') return 3;
     if (v[0] == 'c') return 0;
     return fallback;
 }
@@ -148,14 +107,12 @@ static int mode_from_text(const char* v, int fallback) {
 /* Read the committed options (or their live values), then the test overrides. */
 static void apply(void) {
     char v[32];
-    s_char_native = psx_mod_current_option_value("mode", v, sizeof v) ? mode_from_text(v, 0) : 0;
+    /* Keep this id distinct from "mode": old saved "smooth"/"anchored" choices would block startup. */
+    s_char_native = psx_mod_current_option_value("character_mode", v, sizeof v) ? mode_from_text(v, 0) : 0;
     const char* e = getenv(s_cfg->env_pgxp);
     const char* g = getenv(s_cfg->env_geometry);
-    const char* x = getenv(s_cfg->env_expand);
     s_char_native = mode_from_text(g, s_char_native);
     if (e && e[0] == '1') s_char_native = 0;
-    if (x) s_expand = (float)atof(x);
-    psx_mod_set_precise_expand(s_char_native == 2 ? s_expand : 0.0f);
     const char* d = getenv(s_cfg->env_depth);
     s_char_depth = d ? (*d && *d != '0')
                      : !psx_mod_option_is("depth", "false");
@@ -180,8 +137,7 @@ static void activate(void) {
     /* Visible in the launcher's console window, so a player can confirm the build has the fix. */
     fprintf(stdout, "%s: characters use %s geometry, weld %s, depth test %s, precise culling requested "
             "(%s)\n", s_cfg->log_tag,
-            s_char_native == 1 ? "original PS1" : s_char_native == 2 ? "smooth (grown)" :
-            s_char_native == 3 ? "anchored (smooth motion)" : "corrected",
+            s_char_native == 1 ? "original PS1" : "corrected",
             gpu_pgxp_weld_enabled(NULL) ? "on" : "off", s_char_depth ? "on" : "off", s_cfg->package_text);
     fflush(stdout);
 }
@@ -199,17 +155,14 @@ static int command(const char* args, char* reply, int cap) {
     } else if (args && args[0] == 'd') { /* "d0" / "d1": character depth test */
         s_char_depth = args[1] == '1';
         psx_mod_set_selective_depth(s_char_depth);
-    } else if (args && args[0] >= '0' && args[0] <= '3') {
+    } else if (args && (args[0] == '0' || args[0] == '1')) {
         s_char_native = args[0] - '0';
-        if (args[1] == ' ')
-            s_expand = (float)atof(args + 2);
-        psx_mod_set_precise_expand(s_char_native == 2 ? s_expand : 0.0f);
     }
     return snprintf(reply, (size_t)cap,
-                    "{\"mode\":%d,\"name\":\"%s\",\"expand\":%.2f,\"weld\":%d,\"depth\":%d,\"culling\":%d,\"anchors\":%u,"
+                    "{\"mode\":%d,\"name\":\"%s\",\"weld\":%d,\"depth\":%d,\"culling\":%d,"
                     "\"attached_draws\":%u,\"attached_marked\":%u,\"flat\":%u}",
-                    s_char_native, k_mode_names[s_char_native <= 3 ? s_char_native : 0], s_expand,
-                    gpu_pgxp_weld_enabled(NULL), psx_mod_selective_depth_enabled(), pgxp_culling(), s_anchor_draws,
+                    s_char_native, k_mode_names[s_char_native <= 1 ? s_char_native : 0],
+                    gpu_pgxp_weld_enabled(NULL), psx_mod_selective_depth_enabled(), pgxp_culling(),
                     s_attached_draws, s_attached_marked, s_flat_tris);
 }
 
@@ -223,7 +176,6 @@ void sf_character_geometry_register(const sf_character_geometry_config* cfg) {
         const sf_character_geometry_site* s = &cfg->sites[i];
         PSXModFunctionEntryCallback fn = NULL;
         switch (s->kind) {
-        case SF_CG_ANCHOR: fn = anchor; break;
         case SF_CG_VERTEX: fn = s->slot < SF_CG_VERTEX_SLOTS ? k_vertex_hooks[s->slot] : NULL; break;
         case SF_CG_FLAT: fn = after_flat; break;
         case SF_CG_OBJECT_ENTRY: fn = object_entry; break;
