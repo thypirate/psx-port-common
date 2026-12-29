@@ -97,8 +97,34 @@ static struct { uint64_t verts, moved, far, welded; } s_nat;
  * the GPU still draws its PGXP position (gpu.c pgxp_get_precise_vertex), and welds it. Screen pieces paired with the
  * older frame (render_pair) are lerped between these: between the integer words, a piece sat up to a native pixel off
  * the game frame and its edges jumped at the game's frame rate. */
-static int s_weld_tri; /* polygon(): corners (bit k) the GPU welds (gpu.c: the longest precise edge is at least
-                        * PGXP_WELD_MIN_EDGE = four pixels, and no other corner of the triangle has the same integers) */
+int gpu_pgxp_weld_enabled(uint64_t* hits); /* gpu.h */
+static int s_weld_tri; /* corners (bit k) of the triangle being read that the GPU welds: mark_welded_corners */
+/* polygon() calls this for each triangle before its vertex() calls: tri = its corners' places in the packet's vertex
+ * words xy, their source addresses xya (0 = none) and their integer positions px/py. The GPU's rule (gpu.c
+ * prepare_precise_triangle): the longest precise edge is at least PGXP_WELD_MIN_EDGE = four pixels, and no other corner
+ * of the triangle has the same integers. */
+static void mark_welded_corners(const int tri[3], const uint32_t* xy, const uint32_t* xya, const int32_t* px,
+                                const int32_t* py) {
+    float qx[3], qy[3], longest = 0;
+    s_weld_tri = 0;
+    if (!gte_geometry_correction_enabled() || !gpu_pgxp_weld_enabled(NULL)) return;
+    for (int k = 0; k < 3; k++) {
+        const int a = tri[k];
+        int32_t x16 = px[a] * 65536, y16 = py[a] * 65536;
+        if (xya[a]) (void)pgxp_peek_precise_vertex(xya[a], xy[a], px[a], py[a], &x16, &y16);
+        qx[k] = (float)x16 / 65536.0f;
+        qy[k] = (float)y16 / 65536.0f;
+    }
+    for (int k = 0; k < 3; k++) {
+        const float ex = qx[(k + 1) % 3] - qx[k], ey = qy[(k + 1) % 3] - qy[k];
+        if (ex * ex + ey * ey > longest) longest = ex * ex + ey * ey;
+    }
+    if (longest < 16.0f) return;
+    for (int k = 0; k < 3; k++) {
+        const int a = tri[k], b = tri[(k + 1) % 3], c = tri[(k + 2) % 3];
+        if ((px[a] != px[b] || py[a] != py[b]) && (px[a] != px[c] || py[a] != py[c])) s_weld_tri |= 1 << k;
+    }
+}
 static void drawn_position(Tri* t, int k, uint32_t addr, uint32_t word) {
     const int ix = t->sx[k], iy = t->sy[k];
     int32_t x16 = ix * 65536, y16 = iy * 65536;
