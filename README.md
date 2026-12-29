@@ -25,6 +25,7 @@ sf-engine/                Syphon Filter engine enhancements shared by the SF1, S
   sf_mouse_aim.*          relative mouse aim (SF2, SF3)
   sf_right_stick_camera.* right-stick orbit of the follow camera (SF2, SF3)
   sf_smooth_scene.h       Smooth Motion scene functions that are the same in SF1 and SF2 only (a header, see below)
+  sf_camera_collision.h   camera wall-collision helpers shared by the SF1, SF2 and SF3 ports
   manifests/              mod manifest templates of those modules (and distant characters), defaults.toml
 cmake/sf_engine.cmake     adds sf-engine modules to a port's executable
 smooth-motion/            Smooth Motion (60 fps in-betweens): the part of the ports' scene files that is the same in every game
