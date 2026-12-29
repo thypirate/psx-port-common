@@ -466,6 +466,52 @@ static void sprite_die_build(const Rec* old, const Rec* nw) {
 /* ------------------------------------------------------------------------------------------------------------ */
 /* Drawing                                                                                                       */
 
+/* Cuts the clip c0..c3 (left, top, right, bottom; output pixels) to columns [cx0, cx1] and rows [top, bottom] and stores
+ * it in m. 0: nothing is left of it, draw nothing. */
+static int clip_store(PsxPresentationMaterial* m, int c0, int c1, int c2, int c3, int cx0, int cx1, int top, int bottom) {
+    if (c0 < cx0) c0 = cx0;
+    if (c1 < top) c1 = top;
+    if (c2 > cx1) c2 = cx1;
+    if (c3 > bottom) c3 = bottom;
+    if (c2 < c0 || c3 < c1) return 0;
+    m->clip[0] = (int16_t)c0; m->clip[1] = (int16_t)c1; m->clip[2] = (int16_t)c2; m->clip[3] = (int16_t)c3;
+    return 1;
+}
+/* Starts output triangle n, drawn from t: cleared, with its identity and flags. persp: perspective-correct texture. */
+static PsxPresentationTriangle* out_begin(uint32_t n, uint64_t identity, int persp, const Tri* t) {
+    PsxPresentationTriangle* o = &s_out_tri[n];
+    memset(o, 0, sizeof *o);
+    o->identity = identity;
+    o->resource = n;
+    o->flags = (persp ? 0 : PSX_PRESENTATION_AFFINE_UV) | presentation_mark(t);
+    return o;
+}
+/* The texture coordinates and the colour of t's corner k. */
+static void out_shade(PsxPresentationDrawVertex* v, const Tri* t, int k, float uv[3][2]) {
+    v->uv[0] = uv[k][0];
+    v->uv[1] = uv[k][1];
+    vertex_color(t, k, v->color);
+    v->color[3] = 1.0f;
+}
+/* A corner a of t after clipping: all but its depth. */
+static void out_clipped(PsxPresentationDrawVertex* v, const ClipV* a, const Tri* t, int ox, int y) {
+    v->x = a->p.x / a->p.z + t->dx + ox;
+    v->y = a->p.y / a->p.z + t->dy + y;
+    v->reciprocal_z = 1.0 / a->p.z;
+    v->uv[0] = a->u;
+    v->uv[1] = a->v;
+    for (int j = 0; j < 3; j++) v->color[j] = a->c[j];
+    v->color[3] = 1.0f;
+}
+/* The GPU's size limit (oversize) for corners that are not whole pixels. */
+static int size_fits(const float x[3], const float y[3]) {
+    float lo_x = 1e9f, hi_x = -1e9f, lo_y = 1e9f, hi_y = -1e9f;
+    for (int k = 0; k < 3; k++) {
+        lo_x = fminf(lo_x, x[k]); hi_x = fmaxf(hi_x, x[k]);
+        lo_y = fminf(lo_y, y[k]); hi_y = fmaxf(hi_y, y[k]);
+    }
+    return hi_x - lo_x <= 1023.0f && hi_y - lo_y <= 511.0f;
+}
 static void emit_depth(PsxPresentationTriangle* out, const Tri* t) {
     if (!t->depth) return;
     out->flags |= t->depth;
@@ -537,11 +583,7 @@ static uint32_t spin_emit(const Spin* g, const Tri* t, PsxPresentationMaterial m
     const int scene_depth = t->depth == PSX_PRESENTATION_SCENE_DEPTH;
     for (int j = 1; j + 1 < vertices; j++) {
         const ClipV* corners[3] = {&out[0], &out[j], &out[j + 1]};
-        PsxPresentationTriangle* triangle = &s_out_tri[n];
-        memset(triangle, 0, sizeof *triangle);
-        triangle->identity = identity;
-        triangle->resource = n;
-        triangle->flags = (s_persp ? 0 : PSX_PRESENTATION_AFFINE_UV) | presentation_mark(t);
+        PsxPresentationTriangle* triangle = out_begin(n, identity, s_persp, t);
         for (int k = 0; k < 3; k++) {
             const ClipV* a = corners[k];
             PsxPresentationDrawVertex* v = &triangle->vertices[k];
