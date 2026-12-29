@@ -17,6 +17,7 @@ shaders/                  the post-effect presets the ports ship
   crisp.pfx               Crisp: stronger sharpening for high resolutions
   polish.glsl             the shader polish.pfx runs (polish_all.glsl: polish_all.pfx's)
   looks.glsl              the shader of the colour presets (vivid, cinematic, crisp)
+cmake/port_setup.cmake    the launcher, setup launcher, kit cache and config steps every port's CMakeLists.txt needs
 cmake/stage_shaders.cmake stages shaders/ where a port's game reads them, the port's own files winning
 sf-engine/                Syphon Filter engine enhancements shared by the SF1, SF2 and SF3 ports (C, MIT)
   sf_character_geometry.* characters drawn with sub-pixel geometry correction, without holes (SF1, SF2, SF3)
