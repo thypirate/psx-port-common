@@ -35,10 +35,13 @@ std::vector<RecompUiPsxMenuRow> make_rows(const RecompUiPsxMenuRow *game, int co
     v.back().step = 10;
     for (int i = 0; i < count; ++i) {
         const auto same = std::find_if(v.begin(), v.end(), [&](const RecompUiPsxMenuRow &r) {
-            return !std::strcmp(r.page, game[i].page) && !std::strcmp(r.label, game[i].label);
+            return !std::strcmp(r.page, game[i].page) &&
+                   (!std::strcmp(r.label, game[i].label) || (r.key && game[i].key && !std::strcmp(r.key, game[i].key)));
         });
-        if (same != v.end()) *same = game[i];
-        else v.push_back(game[i]);
+        RecompUiPsxMenuRow own = game[i];
+        if (own.package) own.key = nullptr;  /* it only named the row to replace */
+        if (same != v.end()) *same = own;
+        else v.push_back(own);
     }
     v.push_back(row("System", "Pause in menu", "Stop the game while this menu is open.", "system.pause_in_menu"));
     v.push_back(row("System", "Restart game", "Start again from the boot screen. Unsaved progress is lost.", "system.restart_game"));

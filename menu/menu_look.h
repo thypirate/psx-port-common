@@ -21,6 +21,7 @@ struct Painting {
 /* The look recomp-ui takes: the pages Display, Graphics, Audio, Game (the
  * port's own rows) and System. A port's row with the page and label of a
  * common one takes its place: for a port that does that setting its own way.
+ * To give that row another label, set key to the common row's key as well.
  * The painting must stay valid. */
 const RecompUiPsxMenuLook *make_look(const Painting &painting, const RecompUiPsxMenuRow *game_rows, int count);
 
