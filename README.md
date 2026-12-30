@@ -53,6 +53,7 @@ tools/sf_manifests.py     writes a port's manifests from the templates and its v
 tools/audit_exe.py        release check: the built exe holds no run of bytes from the player's disc or a retail BIOS
 tools/audit_release.py    package path and content checks, pinned from the ps1-recomp skill
 tools/smoke_boot.py       headless, muted boot test over the debug server (pinned copy of the ps1-recomp skill's)
+tools/game_session.py     one muted, headless game over the debug server, for the ports' savestate-library scripts
 tools/smooth_gate.py      Smooth Motion identity gate: two builds draw the same pictures and make the same guest state
 tools/check_skills_sync.py  fails when a pinned copy differs from the skill's script
 kit/                      the release-kit pipeline: kit packaging, setup launcher, kit cache, release checks, player
@@ -226,6 +227,9 @@ written in them.
   run `python -I tools/check_skills_sync.py <skills checkout> --update` and bump `port-common` in the ports.
   `tools/check_skills_sync.py <skills checkout>` exits 1 when the copy has drifted (CI runs it against the skills
   repository's `main`).
+- `tools/game_session.py`: starts one muted, headless game with its own save folder, talks to it, takes screenshots and
+  saves or loads states. The ports' `scripts/make_level_saves.py` and `make_track_saves.py` add their game's addresses
+  and routes.
 - `tools/smooth_gate.py`: proves that a change to a port's Smooth Motion code changes nothing. It loads savestates on
   two builds, plays the same button route one VBlank at a time, and compares every presented picture (in-betweens
   included), the runtime's ordered write fingerprints of every VBlank, and RAM. Both builds render at 4x (`--env
