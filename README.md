@@ -185,7 +185,8 @@ typedef struct { uint64_t tok; P3 p; /* ... */ } SrcV;           /* this game's 
 Each header names the record members it uses; a game adds its own. Hooks, addresses, options and functions that differ
 between games stay in the port. `scene_frame.h` and `scene_pair.h` declare the ones they call (`new_tri`, `polygon`,
 `pairable`, `otri_find`, `lerp_p` ...): a port defines each under that name, and one that is missing or has another
-signature does not build. `scene_line.h` is optional: it is a ready `line`, which draws a diagonal line in the in-between
+signature does not build. `scene_frame.h` also includes psxrecomp's `pgxp_weld.h` (psxrecomp ebcd306c or later), the GPU's
+own rule for joining corners. `scene_line.h` is optional: it is a ready `line`, which draws a diagonal line in the in-between
 on the pixels where the GL renderer draws it above 1x. A port includes it in place of its own `line`.
 
 Where games differ inside a shared function by a line, that line is a `SCENE_*` macro or a one-line function the port
