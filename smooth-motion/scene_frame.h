@@ -84,14 +84,13 @@ static void rect_tris(int x, int y, int w, int h, int u0, int v0, uint32_t rgb, 
 }
 
 /* Where the GPU draws a projected vertex this frame: its PGXP position (character modes snap or shift it; the
- * seam clamp may keep the integer) and the weld (gpu.c pgxp_weld_vertex: corrected vertices the PS1 draws at the
+ * seam clamp may keep the integer) and the weld (pgxp_weld.h: corrected vertices the PS1 draws at the
  * same integer position share the first one's position, so separately transformed parts meet). The in-betweens
  * must start and end on exactly that shape, or a character's shape changes between the game's frames and its
  * in-betweens (faces split, parts wobble). A position more than 2 px from the projection (near-plane vertices,
  * saturated words) keeps the projection: the in-between clips those itself. */
-#define WELD_CAP 4096u
-typedef struct { uint32_t key, frame; float x, y; uint16_t sz; } WeldSlot;
-static WeldSlot s_weld[WELD_CAP];
+#include "pgxp_weld.h" /* psxrecomp: the GPU's weld rule */
+static PgxpWeldTable s_weld;
 static struct { uint64_t verts, moved, far, welded; } s_nat;
 /* gx/gy (and ux/uy before the weld): the GPU's drawn position of a corner, also for a word with no projection:
  * the GPU still draws its PGXP position (gpu.c pgxp_get_precise_vertex), and welds it. Screen pieces paired with the
@@ -100,30 +99,22 @@ static struct { uint64_t verts, moved, far, welded; } s_nat;
 int gpu_pgxp_weld_enabled(uint64_t* hits); /* gpu.h */
 static int s_weld_tri; /* corners (bit k) of the triangle being read that the GPU welds: mark_welded_corners */
 /* polygon() calls this for each triangle before its vertex() calls: tri = its corners' places in the packet's vertex
- * words xy, their source addresses xya (0 = none) and their integer positions px/py. The GPU's rule (gpu.c
- * prepare_precise_triangle): the longest precise edge is at least PGXP_WELD_MIN_EDGE = four pixels, and no other corner
- * of the triangle has the same integers. */
+ * words xy, their source addresses xya (0 = none) and their integer positions px/py. The rule only compares the corners
+ * with each other, so the draw offset can stay out here. */
 static void mark_welded_corners(const int tri[3], const uint32_t* xy, const uint32_t* xya, const int32_t* px,
                                 const int32_t* py) {
-    float qx[3], qy[3], longest = 0;
+    int32_t ix[3], iy[3], x16[3], y16[3];
     s_weld_tri = 0;
     if (!gte_geometry_correction_enabled() || !gpu_pgxp_weld_enabled(NULL)) return;
     for (int k = 0; k < 3; k++) {
         const int a = tri[k];
-        int32_t x16 = px[a] * 65536, y16 = py[a] * 65536;
-        if (xya[a]) (void)pgxp_peek_precise_vertex(xya[a], xy[a], px[a], py[a], &x16, &y16);
-        qx[k] = (float)x16 / 65536.0f;
-        qy[k] = (float)y16 / 65536.0f;
+        ix[k] = px[a];
+        iy[k] = py[a];
+        x16[k] = px[a] * 65536;
+        y16[k] = py[a] * 65536;
+        if (xya[a]) (void)pgxp_peek_precise_vertex(xya[a], xy[a], px[a], py[a], &x16[k], &y16[k]);
     }
-    for (int k = 0; k < 3; k++) {
-        const float ex = qx[(k + 1) % 3] - qx[k], ey = qy[(k + 1) % 3] - qy[k];
-        if (ex * ex + ey * ey > longest) longest = ex * ex + ey * ey;
-    }
-    if (longest < 16.0f) return;
-    for (int k = 0; k < 3; k++) {
-        const int a = tri[k], b = tri[(k + 1) % 3], c = tri[(k + 2) % 3];
-        if ((px[a] != px[b] || py[a] != py[b]) && (px[a] != px[c] || py[a] != py[c])) s_weld_tri |= 1 << k;
-    }
+    s_weld_tri = (int)pgxp_weld_corners(ix, iy, x16, y16);
 }
 static void drawn_position(Tri* t, int k, uint32_t addr, uint32_t word) {
     const int ix = t->sx[k], iy = t->sy[k];
@@ -136,27 +127,19 @@ static void drawn_position(Tri* t, int k, uint32_t addr, uint32_t word) {
         const float full = pgxp_get_unclamped_depth(addr, word);
         if (full > 0) t->native_sz[k] = full;
     }
-    float x = (float)x16 / 65536.0f, y = (float)y16 / 65536.0f;
-    t->ux[k] = x;
-    t->uy[k] = y;
+    t->ux[k] = (float)x16 / 65536.0f;
+    t->uy[k] = (float)y16 / 65536.0f;
     if (src && (s_weld_tri >> k & 1)) {
-        const int vx = ix + t->dx + t->ax, vy = iy + t->dy + t->ay; /* the GPU's key: with the draw offset */
-        const uint32_t key = (uint32_t)(uint16_t)vx | ((uint32_t)(uint16_t)vy << 16), frame = (uint32_t)s_seq;
-        const uint32_t h = (key * 2654435761u) >> 20;
-        for (uint32_t n = 0; n < 16; n++) {
-            WeldSlot* w = &s_weld[(h + n) & (WELD_CAP - 1)];
-            if (w->frame != frame) { w->frame = frame; w->key = key; w->x = x; w->y = y; w->sz = sz; break; }
-            if (w->key != key) continue;
-            if (sz && w->sz && abs((int)w->sz - (int)sz) > 1) break; /* gpu.c PGXP_WELD_MAX_DZ: another vertex */
-            if ((w->x != x || w->y != y) && fabsf(w->x - x) < 1.0f && fabsf(w->y - y) < 1.0f) {
-                x = w->x; y = w->y;
-                s_nat.welded++;
-            }
-            break;
-        }
+        /* The GPU welds final positions: with the draw offset, which can change inside a frame. */
+        const int32_t ox = t->dx + t->ax, oy = t->dy + t->ay;
+        x16 += ox * 65536;
+        y16 += oy * 65536;
+        s_nat.welded += (uint64_t)pgxp_weld_vertex(&s_weld, (uint32_t)s_seq, ix + ox, iy + oy, &x16, &y16, sz);
+        x16 -= ox * 65536;
+        y16 -= oy * 65536;
     }
-    t->gx[k] = x;
-    t->gy[k] = y;
+    t->gx[k] = (float)x16 / 65536.0f;
+    t->gy[k] = (float)y16 / 65536.0f;
     t->drawn |= (uint8_t)(1u << k);
     if (src) t->tracked = 1;
 }
