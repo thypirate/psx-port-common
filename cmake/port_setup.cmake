@@ -1,5 +1,5 @@
 # The part of a port's CMakeLists.txt that is the same in every port: the launcher, the setup launcher, the build kit's
-# compiled cache and the config files next to the exe.
+# compiled cache, and the config files and player guide next to the exe.
 #
 #   option(SF1_SETUP_HOST "Build the setup launcher (no game C; first-run generate + rebuild wizard)" OFF)
 #   include("${CMAKE_CURRENT_SOURCE_DIR}/port-common/cmake/port_setup.cmake")
@@ -57,15 +57,18 @@ function(psx_port_setup setup_host_option setup_exe_name)
 endfunction()
 
 # psx_port_stage_configs(<target>): copies the port's game.toml, and game_options.toml if it has one, next to the exe
-# after each build, for direct starts from the build folder.
+# after each build, for direct starts from the build folder. The player guide, packaging/windows/HOW_TO_RUN.txt, goes
+# there too: BUILD_FROM_DISC.txt sends players to it, and this step runs for every way to build a kit (the setup
+# launcher, --prepare and the player scripts).
 function(psx_port_stage_configs target)
-    foreach(_config game.toml game_options.toml)
-        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${_config}")
+    foreach(_file game.toml game_options.toml packaging/windows/HOW_TO_RUN.txt)
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${_file}")
+            get_filename_component(_name "${_file}" NAME)
             add_custom_command(TARGET ${target} POST_BUILD
                 COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                    "${CMAKE_CURRENT_SOURCE_DIR}/${_config}"
-                    "$<TARGET_FILE_DIR:${target}>/${_config}"
-                COMMENT "Staging ${_config}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/${_file}"
+                    "$<TARGET_FILE_DIR:${target}>/${_name}"
+                COMMENT "Staging ${_name}"
                 VERBATIM)
         endif()
     endforeach()
