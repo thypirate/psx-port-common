@@ -42,6 +42,12 @@ both the staged files and the finished archive. This catches a save or generated
 added after staging. Keep game executables out of the kit. The setup launcher and specific OpenBIOS files
 are expected. Links and duplicate normalized filenames are refused.
 
+A kit holds no game pictures, sound or video. `package_source_kit.sh` leaves out the port's README screenshots, the
+other games' screenshots in the framework's docs and the controller art of other consoles. The checker then refuses
+every picture, sound or video file that is not listed by name in `MEDIA_ALLOW` (`check_release_assets.py`): the app
+icon, the launcher's own art, and small test pictures and manual icons of the vendored code. Look at a new file before
+you add it to the list. The README inside a kit shows its screenshot as a missing picture.
+
 Run `bash scripts/check_release_assets.sh DIR` from the port. Give each kit one adjacent `.sha256` file with
 one record naming exactly that archive. The checker hashes the archive itself, so a copied sidecar cannot
 verify another kit. It also checks archive integrity and required files under one root. The release workflow

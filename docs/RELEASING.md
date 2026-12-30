@@ -197,7 +197,8 @@ gh run watch
 ```
 
 It passes only when the release holds nothing but build kits (any other asset, such as a Windows zip, fails it),
-each matching its `.sha256`, none holding a built game, disc, BIOS, save or generated content, and each holding its
+each matching its `.sha256`, none holding a built game, disc, BIOS, save, generated content or a picture, sound or
+video that is not on the allow list, and each holding its
 required files: the setup launcher in the Windows kit, `recomplauncher.json`, `play.sh` and `build_from_disc.sh` in the
 Linux and macOS kits, and the port's `<KIT_REQUIRED_FILES>`. If it fails, delete the bad asset
 (`gh release delete-asset vX.Y.Z FILE`). The same checks run offline on a local kit with

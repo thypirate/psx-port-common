@@ -21,6 +21,25 @@ DENY = [re.compile(pattern, re.I) for pattern in audit_release.DENY + [
 ALLOW = [re.compile(r"^kit/(?:bios/(?:openbios\.bin|OpenBIOS\.LICENSE)|psxrecomp/(?:bios/openbios\.bin|"
                     r"generated/OpenBIOS_(?:dispatch|full)\.c))$")]
 
+# Pictures, sound and video. A kit ships none of the game's, and none of another game's, so every such file is refused
+# unless it is listed here by name. Look at a new file before adding it: screenshots, covers and logos stay out.
+MEDIA = re.compile(r"\.(png|jpe?g|jfif|gif|tga|bmp|webp|svg|ico|icns|psd|tiff?|dds|avif|tim|pdf|"
+                   r"wav|mp3|ogg|opus|flac|aac|m4a|midi?|vag|xa|str|avi|webm|mov|mkv|mpe?g|mp4)$", re.I)
+_LAUNCHER_ART = r"(?:brand_mark|caret|check_off|check_on|verdict_(?:bad|none|ok|warn))\.tga|flags\.png"
+_PSX_ART = r"(?:memcard|pad_analog|pad_digital)\.tga"
+MEDIA_ALLOW = [re.compile(pattern) for pattern in (
+    r"^kit/(?:psxrecomp/)?assets/psxrecomp\.(?:ico|png|svg)$",             # the app icon
+    r"^kit/assets/img/(?:" + _LAUNCHER_ART + "|" + _PSX_ART + r")$",        # staged beside the Windows setup launcher
+    r"^kit/recomp-ui/assets/common/img/(?:" + _LAUNCHER_ART + r")$",
+    r"^kit/recomp-ui/assets/consoles/psx/img/(?:" + _PSX_ART + r")$",
+    # Small synthetic pictures for the framework's decoder tests.
+    r"^kit/psxrecomp/runtime/tests/fixtures/texture_images/"
+    r"(?:animated\.webp|opaque-lossy\.webp|opaque\.jpg|progressive\.jpg|rgba\.png|rgba\.webp)$",
+    # Icons in the manuals of two vendored libraries.
+    r"^kit/psxrecomp/recompiler/lib/ELFIO/doc/images/(?:(?:callouts|colorsvg)/)?[a-z0-9_-]+\.(?:gif|png|svg|tif)$",
+    r"^kit/psxrecomp/recompiler/lib/fmt/doc/_static/fonts/glyphicons-halflings-regular\.svg$",
+)]
+
 
 def check_paths(paths, exe):
     # A fixed top folder gives the staged tree and every archive the same project-relative rules.
@@ -29,6 +48,10 @@ def check_paths(paths, exe):
     bad = audit_release.audit(files, DENY + [game], ALLOW)
     if bad:
         raise ValueError("refusing prohibited kit files: " + ", ".join(name for name, _ in bad))
+    media = sorted(name for name in files
+                   if MEDIA.search(name) and not any(allowed.search(name) for allowed in MEDIA_ALLOW))
+    if media:
+        raise ValueError("refusing pictures, sound or video not on the allow list (MEDIA_ALLOW): " + ", ".join(media))
 
 
 def check_digest(path):
