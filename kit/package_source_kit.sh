@@ -228,15 +228,27 @@ rm -f "${STAGE}"/psxrecomp/runtime/tests/fixtures/memcards/*.mcd \
       "${STAGE}"/psxrecomp/runtime/tests/fixtures/memcards/*.mcr \
       "${STAGE}"/psxrecomp/runtime/tests/test_card_synth.mcd \
       "${STAGE}"/psxrecomp/runtime/tests/test_dir/card1.mcd
-# Not read by the kit's build or by the game, and the largest such files in the kit (about 8 MB compressed):
-# - recomp-ui's PS2 controller photograph. A PSX build stages only the psx console art (runtime.cmake: CONSOLE psx);
-#   the ps2 manifest entry is checked only by recomp-ui's standalone BUILD_TESTING suite
-#   (tests/asset_manifest_test.cmake), which the kit never configures. Its NOTICE.txt stays.
+# Not read by the kit's build or by the game:
+# - the controller art of the other consoles in recomp-ui (removed with the pictures below). A PSX build stages only
+#   the psx console art (runtime.cmake: CONSOLE psx); the other entries are checked only by recomp-ui's standalone
+#   BUILD_TESTING suite (tests/asset_manifest_test.cmake), which the kit never configures. The NOTICE files stay.
 # - the test suites of two vendored libraries: ELFIO is header-only and never configured, and fmt adds test/ only
 #   under FMT_TEST, which is off when fmt is a subproject (recompiler/CMakeLists.txt: add_subdirectory(lib/fmt)).
 # The framework-side alternative is export-ignore in psxrecomp's and recomp-ui's .gitattributes.
-rm -f "${STAGE}/recomp-ui/assets/consoles/ps2/img/pad_ps2.png"
 rm -rf "${STAGE}/psxrecomp/recompiler/lib/ELFIO/tests" "${STAGE}/psxrecomp/recompiler/lib/fmt/test"
+# Pictures the build and the game never read. A kit holds no game pictures: not the port's README screenshots, and not
+# the other games' screenshots in the framework's docs. Nor the controller art of other consoles. Gate 2 refuses every
+# picture that is not on its allow list (check_release_assets.py MEDIA_ALLOW).
+rm -rf "${STAGE}/psxrecomp/docs/assets" "${STAGE}/recomp-ui/docs/assets"
+if [[ -d "${STAGE}/assets" ]]; then
+  find "${STAGE}/assets" -maxdepth 1 -type f ! -name 'psxrecomp.*' \
+    \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' -o -iname '*.gif' \) -delete
+fi
+find "${STAGE}/psxrecomp" -type f -name 'raid-discord.png' -delete
+for console in "${STAGE}"/recomp-ui/assets/consoles/*/; do
+  [[ "$(basename "${console}")" == psx || ! -d "${console}img" ]] && continue
+  find "${console}img" -type f \( -iname '*.tga' -o -iname '*.png' -o -iname '*.jpg' \) -delete
+done
 
 # --- Vendored dependency archives (verified against psxrecomp/third_party/deps.manifest). ---
 if [[ "${VENDOR}" == 1 ]]; then

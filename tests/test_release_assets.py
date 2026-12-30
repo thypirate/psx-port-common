@@ -129,6 +129,23 @@ class AssetsTest(unittest.TestCase):
         (self.dist / "extra-build-kit.zip.sha256").write_bytes(record)
         self.verify(False)
 
+    def test_pictures_need_the_allow_list(self):
+        allowed = ["assets/psxrecomp.png", "assets/psxrecomp.ico", "assets/img/pad_analog.tga",
+                   "psxrecomp/assets/psxrecomp.svg", "recomp-ui/assets/common/img/flags.png",
+                   "recomp-ui/assets/consoles/psx/img/memcard.tga",
+                   "psxrecomp/runtime/tests/fixtures/texture_images/rgba.png",
+                   "psxrecomp/recompiler/lib/ELFIO/doc/images/callouts/1.gif"]
+        self.kit(files=BASE + allowed)
+        self.verify(True)
+        # A README screenshot, another game in the framework docs, a cover, another console, sound, video, a disguise
+        # by case, and an allowed name in another folder.
+        for name in ("assets/example-gameplay.jpg", "psxrecomp/docs/assets/games/other-game.png",
+                     "launcher_assets/img/boxart.jpg", "recomp-ui/assets/consoles/n64/img/pad_n64.tga",
+                     "music/track02.ogg", "movies/intro.webm", "assets/SHOT.PNG", "docs/psxrecomp.png"):
+            with self.subTest(name=name):
+                self.kit(files=BASE + [name])
+                self.verify(False)
+
     def test_forbidden_paths_and_missing_programs(self):
         for name in ("save.sav", "game_dispatch.c", "game_full.c", "bios/private.txt", "Example_Recompiled.exe",
                      "movie.mp4", "overlays_static_extra.c", "disc.cue"):
