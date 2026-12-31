@@ -7,6 +7,7 @@
 #   psx_port_add_menu_look(psx-runtime porsche_challenge kanit_mediumitalic kanit_semibolditalic kanit_extrabolditalic)
 #   psx_port_add_menu_look(psx-runtime spider_man kronaone selawik_semibold)
 #   psx_port_add_menu_look(psx-runtime circuit_breakers oxanium_semibold oxanium_extrabold)
+#   psx_port_add_menu_look(psx-runtime road_rash courierprime_bold yanonekaffeesatz_bold)
 #
 # and in one of the port's sources, a constructor that passes port_menu_look_<look>() (menu_looks.h) to
 # recomp_ui_psx_menu_set_look(), and the look's save states screen and launcher to the two calls named in menu_looks.h. The font is built into the exe, so nothing has to be staged next to it. recomp-ui/ is

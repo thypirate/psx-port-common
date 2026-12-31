@@ -40,13 +40,14 @@ menu/                     menu looks: a port's own drawing of the in-game menu, 
   look_porsche_challenge.cpp  outlined title, night-blue band, pills joined by lines (Porsche Challenge)
   look_spider_man.cpp     a wheel with hooked arms, the value in its middle (Spider-Man)
   look_circuit_breakers.cpp   an arena floor where every setting is a disc (Circuit Breakers)
+  look_road_rash.cpp      flames, a rev counter and an orange box around the value (Road Rash 3D)
   menu_look.*             what every look shares: the common pages' rows, drawing only what changed, line wrapping
   look_<look>_style.*     a look's colours, sizes, fonts and shared shapes
   look_<look>_states.cpp, look_<look>_launcher.cpp  its save states screen and its launcher
   menu_states.*, menu_launcher.h  helpers for those two
   menu_canvas.*           paints a low-resolution picture: shapes, curves, glows, text, noise; no graphics API
   menu_state.*            what a look shows, read from recomp-ui's menu
-  fonts/                  Michroma, Kanit, Krona One, Oxanium and Selawik (SIL Open Font License 1.1, <font>-OFL.txt)
+  fonts/                  Michroma, Kanit, Krona One, Oxanium, Selawik, Courier Prime and Yanone Kaffeesatz (SIL Open Font License 1.1, <font>-OFL.txt)
 cmake/menu.cmake          adds a look and its fonts to a port's executable
 tests/menu_preview.sh     draws every screen of every look without a game; checks that the texts fit and the clicks land
 tools/sf_manifests.py     writes a port's manifests from the templates and its values; --check fails on drift
