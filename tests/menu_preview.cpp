@@ -15,8 +15,8 @@
 #include "recomp_runtime_ui.h"
 #include "recomp_ui_psx_menu.h"
 
-extern "C" const unsigned char port_menu_font_michroma[], port_menu_font_kronaone[], port_menu_font_kanit_semibolditalic[], port_menu_font_oxanium_extrabold[];
-extern "C" const unsigned port_menu_font_michroma_size, port_menu_font_kronaone_size, port_menu_font_kanit_semibolditalic_size, port_menu_font_oxanium_extrabold_size;
+extern "C" const unsigned char port_menu_font_yanonekaffeesatz_bold[], port_menu_font_michroma[], port_menu_font_kronaone[], port_menu_font_kanit_semibolditalic[], port_menu_font_oxanium_extrabold[];
+extern "C" const unsigned port_menu_font_yanonekaffeesatz_bold_size, port_menu_font_michroma_size, port_menu_font_kronaone_size, port_menu_font_kanit_semibolditalic_size, port_menu_font_oxanium_extrabold_size;
 
 /* The provider's choices behind the look's rows, and a port's own page. */
 static const char *const kRenderer[] = {"Software", "OpenGL", "Vulkan"},
@@ -46,6 +46,14 @@ static const RecompUiPsxMenuRow kCircuit[] = {
     {"Game", "Frame rate", "60 fps is smoother. 30 fps is the original picture speed.", nullptr, kRate, 2, 0, "p", "f", "smooth", kRate},
     {"Game", "Picture shape", "Widescreen shows more of the track.", nullptr, kShape, 3, 0, "p", "f", "shape", kShape},
     {"Game", "Steady track", "Keeps the track from wobbling.", "graphics.pgxp", nullptr, 0, 0, nullptr, nullptr, nullptr, nullptr}};
+static const char *const kRoadRate[] = {"Original", "Smooth 60 fps"}, *const kRoadShape[] = {"4:3", "16:9"},
+    *const kRoadGeometry[] = {"Original", "Steady"}, *const kRoadModels[] = {"Original", "Detailed"}, *const kRoadPad[] = {"Original", "Modern"};
+static const RecompUiPsxMenuRow kRoadRash[] = {
+    {"Game", "Frame rate", "Smooth shows races at 60 fps. Original varies, usually 22 to 28 fps.", nullptr, kRoadRate, 2, 0, "p", "f", "smooth", kRoadRate},
+    {"Game", "Aspect ratio", "16:9 shows more at the sides in races. Menus and movies stay 4:3.", nullptr, kRoadShape, 2, 0, "p", "f", "shape", kRoadShape},
+    {"Game", "Distant models", "Detailed keeps far bikes, riders and cars detailed.", nullptr, kRoadModels, 2, 0, "p", "f", "road_models", kRoadModels},
+    {"Graphics", "Steady geometry", "Road lines do not jump and textures do not bend.", "graphics.pgxp", kRoadGeometry, 2, 0, "p", "f", "road_geometry", kRoadGeometry},
+    {"Controls", "Gamepad", "Modern steers with the stick, and the triggers are throttle and brake.", nullptr, kRoadPad, 2, 0, "p", "f", "road_pad", kRoadPad}};
 /* A click at a place in design units with the third row of Graphics selected. */
 struct Click { int x, y, hit, index; };
 struct Look {
@@ -100,7 +108,7 @@ static void save(const std::string &path, const unsigned *px, int w, int h) {
 static void check_look(const Look &l, const std::string &out) {
     g_items.clear();
     g_values = {{"graphics.renderer", 1}, {"graphics.internal_resolution", 3}, {"graphics.pgxp", 1}, {"graphics.antialiasing", 3},
-                {"audio.volume", 80}, {"display.fullscreen", 1}, {"display.window_scale", 3}, {"system.pause_in_menu", 1}, {"smooth", 1}, {"shape", 1}};
+                {"audio.volume", 80}, {"display.fullscreen", 1}, {"display.window_scale", 3}, {"system.pause_in_menu", 1}, {"smooth", 1}, {"shape", 1}, {"road_models", 1}, {"road_geometry", 1}, {"road_pad", 1}};
     const RecompUiPsxMenuLook *look = l.make(l.game, l.game_rows);
     for (int i = 0; i < look->row_count; ++i) g_items.push_back(make_item(look->rows[i]));
     RecompRuntimeUiConfig cfg{};
@@ -121,7 +129,8 @@ static void check_look(const Look &l, const std::string &out) {
     };
     recomp_runtime_ui_open(ui);
     shot("pages");
-    for (const char *page : {"Display", "Graphics", "Audio", "Game", "System"}) {
+    for (const char *page : {"Display", "Graphics", "Audio", "Game", "Controls", "System"}) {
+        if (!std::strcmp(page, "Controls") && l.game != kRoadRash) continue;  /* only this look has the page */
         recomp_runtime_ui_open_section(ui, page);
         if (recomp_runtime_ui_view_page_row_count(ui) > 1) press(RECOMP_RUNTIME_UI_INPUT_DOWN);  /* the design's pictures show row 2 */
         shot(page);
@@ -191,7 +200,8 @@ int main(int argc, char **argv) {
     const port_menu::Font michroma(port_menu_font_michroma, port_menu_font_michroma_size),
         krona(port_menu_font_kronaone, port_menu_font_kronaone_size, false),
         kanit(port_menu_font_kanit_semibolditalic, port_menu_font_kanit_semibolditalic_size, false),
-        oxanium(port_menu_font_oxanium_extrabold, port_menu_font_oxanium_extrabold_size, false);
+        oxanium(port_menu_font_oxanium_extrabold, port_menu_font_oxanium_extrabold_size, false),
+        yanone(port_menu_font_yanonekaffeesatz_bold, port_menu_font_yanonekaffeesatz_bold_size, false);
     enum { NONE = RECOMP_UI_PSX_MENU_HIT_NONE, PAGE = RECOMP_UI_PSX_MENU_HIT_PAGE, ROW = RECOMP_UI_PSX_MENU_HIT_ROW,
            LESS = RECOMP_UI_PSX_MENU_HIT_PREVIOUS, MORE = RECOMP_UI_PSX_MENU_HIT_NEXT, BACK = RECOMP_UI_PSX_MENU_HIT_BACK };
     const Look looks[] = {
@@ -206,12 +216,17 @@ int main(int argc, char **argv) {
           {1150, 660, RECOMP_UI_PSX_MENU_HIT_CLOSE, 0}, {500, 200, NONE, 0}, {300, 660, NONE, 0}}},
         {"circuit_breakers", port_menu_look_circuit_breakers, kCircuit, 3, &oxanium, false, false, 20, 200, 21, 164,
          {{230, 650, PAGE, 0}, {1050, 650, PAGE, 4}, {460, 150, ROW, 0}, {990, 320, ROW, 4}, {585, 470, LESS, 2}, {695, 470, MORE, 2},
-          {60, 300, NONE, 0}, {640, 470, NONE, 0}}}};
+          {60, 300, NONE, 0}, {640, 470, NONE, 0}}},
+        {"road_rash", port_menu_look_road_rash, kRoadRash, 5, &yanone, false, false, 44, 360, 44, 560,
+         {{150, 626, PAGE, 0}, {1130, 626, PAGE, 5}, {150, 195, ROW, 0}, {700, 253, ROW, 1}, {490, 311, LESS, 2}, {530, 311, MORE, 2},
+          {490, 195, ROW, 0}, {1150, 680, RECOMP_UI_PSX_MENU_HIT_CLOSE, 0}, {40, 311, NONE, 0}, {600, 520, NONE, 0}}}};
     for (const Look &l : looks) check_look(l, out);
     check_states("syphon_filter", port_savestate_look_syphon_filter(), out);
     check_states("porsche_challenge", port_savestate_look_porsche_challenge(), out);
     check_states("spider_man", port_savestate_look_spider_man(), out);
     check_states("circuit_breakers", port_savestate_look_circuit_breakers(), out);
+    check_states("road_rash", port_savestate_look_road_rash(), out);
+    check_launcher("road_rash", port_launcher_look_road_rash(), out);
     check_launcher("syphon_filter", port_launcher_look_syphon_filter(), out);
     check_launcher("porsche_challenge", port_launcher_look_porsche_challenge(), out);
     check_launcher("spider_man", port_launcher_look_spider_man(), out);

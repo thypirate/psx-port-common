@@ -30,6 +30,9 @@ const struct RecompLauncherLook *port_launcher_look_spider_man(void);
 const struct RecompUiPsxMenuLook *port_menu_look_circuit_breakers(const struct RecompUiPsxMenuRow *game_rows, int count);
 const struct PsxSavestateMenuPainter *port_savestate_look_circuit_breakers(void);
 const struct RecompLauncherLook *port_launcher_look_circuit_breakers(void);
+const struct RecompUiPsxMenuLook *port_menu_look_road_rash(const struct RecompUiPsxMenuRow *game_rows, int count);
+const struct PsxSavestateMenuPainter *port_savestate_look_road_rash(void);
+const struct RecompLauncherLook *port_launcher_look_road_rash(void);
 #ifdef __cplusplus
 }
 #endif
