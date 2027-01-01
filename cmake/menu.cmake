@@ -7,6 +7,7 @@
 #   psx_port_add_menu_look(psx-runtime porsche_challenge kanit_mediumitalic kanit_semibolditalic kanit_extrabolditalic)
 #   psx_port_add_menu_look(psx-runtime spider_man kronaone selawik_semibold)
 #   psx_port_add_menu_look(psx-runtime circuit_breakers oxanium_semibold oxanium_extrabold)
+#   psx_port_add_menu_look(psx-runtime duke_nukem michroma)
 #   psx_port_add_menu_look(psx-runtime road_rash courierprime_bold yanonekaffeesatz_bold)
 #
 # and in one of the port's sources, a constructor that passes port_menu_look_<look>() (menu_looks.h) to

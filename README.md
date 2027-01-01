@@ -40,6 +40,7 @@ menu/                     menu looks: a port's own drawing of the in-game menu, 
   look_porsche_challenge.cpp  outlined title, night-blue band, pills joined by lines (Porsche Challenge)
   look_spider_man.cpp     a wheel with hooked arms, the value in its middle (Spider-Man)
   look_circuit_breakers.cpp   an arena floor where every setting is a disc (Circuit Breakers)
+  look_duke_nukem.cpp    hazard green, radiation signs and a riveted wall (Duke Nukem: Land of the Babes)
   look_road_rash.cpp      flames, a rev counter and an orange box around the value (Road Rash 3D)
   menu_look.*             what every look shares: the common pages' rows, drawing only what changed, line wrapping
   look_<look>_style.*     a look's colours, sizes, fonts and shared shapes

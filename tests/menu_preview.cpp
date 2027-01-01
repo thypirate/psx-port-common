@@ -46,6 +46,34 @@ static const RecompUiPsxMenuRow kCircuit[] = {
     {"Game", "Frame rate", "60 fps is smoother. 30 fps is the original picture speed.", nullptr, kRate, 2, 0, "p", "f", "smooth", kRate},
     {"Game", "Picture shape", "Widescreen shows more of the track.", nullptr, kShape, 3, 0, "p", "f", "shape", kShape},
     {"Game", "Steady track", "Keeps the track from wobbling.", "graphics.pgxp", nullptr, 0, 0, nullptr, nullptr, nullptr, nullptr}};
+static const char *const kDukeSmooth[] = {"Original", "Smooth"};
+static const char *const kDukeAspect[] = {"4:3", "16:9", "21:9", "Fit window"};
+static const char *const kDukeSideBars[] = {"Black", "Mirror", "Stretch", "Repeat"};
+static const char *const kDukeMovies[] = {"Original", "Full height"};
+static const char *const kDukeStick[] = {"Original", "Camera"};
+static const char *const kDukeSpeed[] = {"Slow", "Normal", "Fast"};
+static const char *const kDukeGeometry[] = {"Original", "Steady"};
+static const RecompUiPsxMenuRow kDuke[] = {
+    {"Game", "Smooth Motion", "Adds pictures between game updates. Original keeps the usual 12 to 30 fps.",
+     nullptr, kDukeSmooth, 2, 0, nullptr, nullptr, "duke_smooth", nullptr},
+    {"Game", "Aspect ratio", "Choose the width of the single-player view. Applies with a restart.",
+     nullptr, kDukeAspect, 4, 0, nullptr, nullptr, "duke_aspect", nullptr},
+    {"Game", "Side bars at 4:3", "Black, or a dimmed copy of the picture. Applies with a restart.",
+     nullptr, kDukeSideBars, 4, 0, nullptr, nullptr, "duke_bars", nullptr},
+    {"Game", "Wide movies", "Story movies at the full height of the screen. Nothing is cut off. Applies with a restart.",
+     nullptr, kDukeMovies, 2, 0, nullptr, nullptr, "duke_movies", nullptr},
+    {"Game", "Fill side gaps", "Draws the missing walls beside the camera in wide views. Applies with a restart.",
+     nullptr, kOnOff, 2, 0, nullptr, nullptr, "duke_gaps", nullptr},
+    {"Game", "Right stick", "Turn the view around Duke. Original leaves the stick unused.",
+     nullptr, kDukeStick, 2, 0, nullptr, nullptr, "duke_stick", nullptr},
+    {"Game", "Camera speed", "Set how fast the view turns and tilts.",
+     nullptr, kDukeSpeed, 3, 0, nullptr, nullptr, "duke_speed", nullptr},
+    {"Game", "Invert left and right", "Push right to look left.",
+     nullptr, kOnOff, 2, 0, nullptr, nullptr, "duke_invert_x", nullptr},
+    {"Game", "Invert up and down", "Push up to look down.",
+     nullptr, kOnOff, 2, 0, nullptr, nullptr, "duke_invert_y", nullptr},
+    {"Graphics", "Steady Geometry", "Walls and characters look steadier. Textures bend less. Applies with a restart.",
+     "graphics.pgxp", kDukeGeometry, 2, 0, "p", "f", "duke_pgxp", kDukeGeometry}};
 static const char *const kRoadRate[] = {"Original", "Smooth 60 fps"}, *const kRoadShape[] = {"4:3", "16:9"},
     *const kRoadGeometry[] = {"Original", "Steady"}, *const kRoadModels[] = {"Original", "Detailed"}, *const kRoadPad[] = {"Original", "Modern"};
 static const RecompUiPsxMenuRow kRoadRash[] = {
@@ -108,8 +136,20 @@ static void save(const std::string &path, const unsigned *px, int w, int h) {
 static void check_look(const Look &l, const std::string &out) {
     g_items.clear();
     g_values = {{"graphics.renderer", 1}, {"graphics.internal_resolution", 3}, {"graphics.pgxp", 1}, {"graphics.antialiasing", 3},
-                {"audio.volume", 80}, {"display.fullscreen", 1}, {"display.window_scale", 3}, {"system.pause_in_menu", 1}, {"smooth", 1}, {"shape", 1}, {"road_models", 1}, {"road_geometry", 1}, {"road_pad", 1}};
+                {"audio.volume", 80}, {"display.fullscreen", 1}, {"display.window_scale", 3}, {"system.pause_in_menu", 1},
+                {"smooth", 1}, {"shape", 1}, {"duke_smooth", 1}, {"duke_aspect", 1}, {"duke_bars", 0},
+                {"duke_movies", 1}, {"duke_gaps", 1}, {"duke_stick", 1}, {"duke_speed", 1},
+                {"duke_invert_x", 0}, {"duke_invert_y", 0}, {"duke_pgxp", 1},
+                {"road_models", 1}, {"road_geometry", 1}, {"road_pad", 1}};
     const RecompUiPsxMenuLook *look = l.make(l.game, l.game_rows);
+    if (l.game == kDuke) {
+        constexpr int geometry = 7;  /* Five Display rows, then the third Graphics row. */
+        if (look->row_count != 24 || look->rows[geometry].key || !look->rows[geometry].package ||
+            std::strcmp(look->rows[geometry].label, "Steady Geometry")) {
+            std::printf("FAIL Duke geometry replacement\n");
+            ++g_fail;
+        }
+    }
     for (int i = 0; i < look->row_count; ++i) g_items.push_back(make_item(look->rows[i]));
     RecompRuntimeUiConfig cfg{};
     cfg.items = g_items.data();
@@ -189,6 +229,22 @@ static void check_launcher(const char *name, const RecompLauncherLook *l, const 
     LauncherTheme t = launcher_theme_default();
     l->theme(l->context, &t);
     std::vector<unsigned> px(640 * 400);
+    if (l == port_launcher_look_duke_nukem()) {
+        const auto &a = t.accent2;
+        if (a.r != 168 / 255.f || a.g != 184 / 255.f || a.b != 0 || a.a != 1) {
+            std::printf("FAIL Duke launcher heading colour\n");
+            ++g_fail;
+        }
+        for (auto size : {std::pair<int, int>{1, 1}, {512, 64}, {64, 512}}) {
+            const int w = size.first, h = size.second;
+            if (!l->background(l->context, px.data(), w, h) || !l->cover(l->context, px.data(), w, h) ||
+                px[(h / 2) * w] != px[0] || (h == 512 && px[(h / 2 + 20) * w + w / 2] == px[0]) ||
+                (w > 1 && px[(h / 2) * w + w / 2] == px[0])) {
+                std::printf("FAIL Duke launcher %dx%d\n", w, h);
+                ++g_fail;
+            }
+        }
+    }
     if (!l->background(l->context, px.data(), 640, 400)) { std::printf("FAIL %s launcher\n", name); ++g_fail; }
     save(out + "/" + name + "-launcher.ppm", px.data(), 640, 400);
     if (!l->cover(l->context, px.data(), 160, 110)) { std::printf("FAIL %s cover\n", name); ++g_fail; }
@@ -198,6 +254,7 @@ static void check_launcher(const char *name, const RecompLauncherLook *l, const 
 int main(int argc, char **argv) {
     const std::string out = argc > 1 ? argv[1] : ".";
     const port_menu::Font michroma(port_menu_font_michroma, port_menu_font_michroma_size),
+        michroma_lower(port_menu_font_michroma, port_menu_font_michroma_size, false),
         krona(port_menu_font_kronaone, port_menu_font_kronaone_size, false),
         kanit(port_menu_font_kanit_semibolditalic, port_menu_font_kanit_semibolditalic_size, false),
         oxanium(port_menu_font_oxanium_extrabold, port_menu_font_oxanium_extrabold_size, false),
@@ -217,6 +274,10 @@ int main(int argc, char **argv) {
         {"circuit_breakers", port_menu_look_circuit_breakers, kCircuit, 3, &oxanium, false, false, 20, 200, 21, 164,
          {{230, 650, PAGE, 0}, {1050, 650, PAGE, 4}, {460, 150, ROW, 0}, {990, 320, ROW, 4}, {585, 470, LESS, 2}, {695, 470, MORE, 2},
           {60, 300, NONE, 0}, {640, 470, NONE, 0}}},
+        {"duke_nukem", port_menu_look_duke_nukem, kDuke, 10, &michroma_lower, true, true, 21, 470, 21, 700,
+         {{200, 167, PAGE, 0}, {200, 227, PAGE, 1}, {200, 407, PAGE, 4}, {400, 163, ROW, 0}, {400, 249, ROW, 2},
+          {1000, 249, LESS, 2}, {1210, 249, MORE, 2}, {700, 500, NONE, 0}, {100, 666, NONE, 0},
+          {640, 666, RECOMP_UI_PSX_MENU_HIT_CLOSE, 0}}},
         {"road_rash", port_menu_look_road_rash, kRoadRash, 5, &yanone, false, false, 44, 360, 44, 560,
          {{150, 626, PAGE, 0}, {1130, 626, PAGE, 5}, {150, 195, ROW, 0}, {700, 253, ROW, 1}, {490, 311, LESS, 2}, {530, 311, MORE, 2},
           {490, 195, ROW, 0}, {1150, 680, RECOMP_UI_PSX_MENU_HIT_CLOSE, 0}, {40, 311, NONE, 0}, {600, 520, NONE, 0}}}};
@@ -225,12 +286,14 @@ int main(int argc, char **argv) {
     check_states("porsche_challenge", port_savestate_look_porsche_challenge(), out);
     check_states("spider_man", port_savestate_look_spider_man(), out);
     check_states("circuit_breakers", port_savestate_look_circuit_breakers(), out);
+    check_states("duke_nukem", port_savestate_look_duke_nukem(), out);
     check_states("road_rash", port_savestate_look_road_rash(), out);
     check_launcher("road_rash", port_launcher_look_road_rash(), out);
     check_launcher("syphon_filter", port_launcher_look_syphon_filter(), out);
     check_launcher("porsche_challenge", port_launcher_look_porsche_challenge(), out);
     check_launcher("spider_man", port_launcher_look_spider_man(), out);
     check_launcher("circuit_breakers", port_launcher_look_circuit_breakers(), out);
+    check_launcher("duke_nukem", port_launcher_look_duke_nukem(), out);
     std::printf(g_fail ? "menu_preview: %d failure(s)\n" : "menu_preview: ok\n", g_fail);
     return g_fail != 0;
 }
