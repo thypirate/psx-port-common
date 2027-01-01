@@ -95,16 +95,18 @@ copy_kit() {
 
 # Stub game C and SCPH-1001 C: comments and three declarations, no code. They make configure take the same path as a
 # player's tree (game C linked, native spans, overlay dispatch, both BIOS backends), so every framework object gets the
-# same flags. They are never compiled.
+# same flags. They are never compiled. The names in their comments are what configure looks for in generated C, some of
+# them only with PSX_NATIVE_STATIC_CALLS, PSX_NATIVE_TAIL_CHAINS or PSX_DIRECT_GUEST_MEMORY (psxrecomp/cmake/
+# psx_static_calls.cmake and psx_direct_guest_memory.cmake).
 write_stubs() {
   local s="$1"
   mkdir -p "${s}/generated" "${s}/psxrecomp/generated"
-  printf '/* kit-cache stub: no game code */\nint psx_game_text_native_ok(unsigned a);\nint psx_game_text_native_ok_full(unsigned a);\nunsigned psx_game_source_page_crc32(unsigned p);\n' \
+  printf '/* kit-cache stub: no game code; #include "psx_static_calls.h"; PSX_NATIVE_TAIL_GAME_V1 */\nint psx_game_text_native_ok(unsigned a);\nint psx_game_text_native_ok_full(unsigned a);\nunsigned psx_game_source_page_crc32(unsigned p);\n' \
     > "${s}/generated/${GAME_STEM}_dispatch.c"
-  printf '/* kit-cache stub: no game code; psx_native_span.h */\n' > "${s}/generated/${GAME_STEM}_full_0.c"
+  printf '/* kit-cache stub: no game code; psx_native_span.h; psx-direct-memory-v1 */\n' > "${s}/generated/${GAME_STEM}_full_0.c"
   printf '/* kit-cache stub: no game code */\n' > "${s}/generated/overlays_static.c"
   printf '/* kit-cache stub: no BIOS code */\n' > "${s}/psxrecomp/generated/SCPH1001_full.c"
-  printf '/* kit-cache stub: no BIOS code; SCPH1001_psx_bios_backend */\n' > "${s}/psxrecomp/generated/SCPH1001_dispatch.c"
+  printf '/* kit-cache stub: no BIOS code; SCPH1001_psx_bios_backend; PSX_NATIVE_STATIC_OWNER_V1; PSX_NATIVE_TAIL_OWNER_V1 */\n' > "${s}/psxrecomp/generated/SCPH1001_dispatch.c"
 }
 
 # Configure exactly like a player (psxrecomp_cli.py rebuild, kit flavor), building only a small target; then the
