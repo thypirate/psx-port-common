@@ -189,7 +189,38 @@ class TranslateGame(unittest.TestCase):
             tg.translate(self.root, {}, self.disc, False, tg.Progress(True))
         self.assertEqual(caught.exception.code, 3)
         self.assertIn("not the disc", str(caught.exception))
-        self.assertIn("digests differ", str(caught.exception))
+        self.assertNotIn("digests", str(caught.exception))
+        self.assertEqual(caught.exception.details, "digests differ")
+
+    def test_details_stay_out_of_the_message(self):
+        for as_json in (True, False):
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                tg.Progress(as_json).error("this is wrong.", 3, "sha1=12")
+            if as_json:
+                self.assertEqual(json.loads(out.getvalue()),
+                                 {"event": "error", "message": "This is wrong.", "code": 3, "details": "sha1=12"})
+            else:
+                self.assertEqual(out.getvalue(), "This is wrong.\nDetails: sha1=12\n")
+
+    def test_too_little_memory_is_said_plainly(self):
+        tool = self.root / "translate/psxrecomp/psxrecomp_cli.py"
+        tool.parent.mkdir(parents=True, exist_ok=True)
+        for line, said in (("ERROR: std::bad_alloc", True), ("ERROR: no such file", False)):
+            tool.write_text(f"import sys\nprint({line!r})\n"
+                            "print('{\"event\": \"error\", \"message\": \"tool failed (exit 1)\"}')\nsys.exit(1)\n",
+                            encoding="utf-8")
+            with self.assertRaises(tg.Failed) as caught:
+                tg.translate(self.root, {}, self.disc, False, tg.Progress(True))
+            self.assertEqual(str(caught.exception) == tg.NO_MEMORY, said, line)
+        for code, words, said in ((1, "LLVM ERROR: out of memory", True), (3221225495, "", True), (1, "syntax error", False)):
+            script = self.root / "fail.py"
+            script.write_text(f"import os, sys\nprint({words!r}, file=sys.stderr, flush=True)\nos._exit({code if code < 256 else 1})\n",
+                              encoding="utf-8")
+            self.assertEqual(tg.no_memory(code, words), said)
+            if code < 256:
+                with self.assertRaises(tg.Failed) as caught:
+                    tg.run([sys.executable, script], self.root, "compiling")
+                self.assertEqual(str(caught.exception) == tg.NO_MEMORY, said, words)
 
 
 if __name__ == "__main__":
