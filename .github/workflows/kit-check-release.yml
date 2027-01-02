@@ -1,6 +1,6 @@
 # Reusable workflow (workflow_call): check a published release of a PSX recomp port, run from the port's
 # .github/workflows/check-release.yml. The release must hold only the build kits from kit-release.yml (each matching
-# its .sha256) and no prebuilt game. A built game (the Windows zip from scripts/release_zip.sh, or any build) holds
+# its .sha256), at most one translation pack next to the Windows kit, and no prebuilt game. A built game (the Windows zip from scripts/release_zip.sh, or any build) holds
 # the game's code, compiled, and must never be published; neither may a kit that carries disc, BIOS, memory card or
 # generated content, or one without what the port's player scripts need (packaging/port.env KIT_REQUIRED_FILES).
 # A failed run means the release must be fixed: delete the bad asset (gh release delete-asset vX.Y.Z FILE). The

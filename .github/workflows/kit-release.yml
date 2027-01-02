@@ -34,6 +34,8 @@
 #            the kit exactly as a player would and run its toolchain path without a disc:
 #            build the emitters, run the player script up to the disc check, compile the runtime and title
 #            sources in setup-host mode (no game C) with dependency downloads forbidden
+#   translate  only with translate_pack: build the translation pack (port-common/kit/build_translate_pack.py) from the
+#            finished Windows kit. It is an artifact and never published here: the comparison with the disc needs the disc
 #   release  publish the kits + .sha256 files; notes from CHANGELOG.md (or RELEASE_NOTES.md)
 #
 # Needs: the calling job grants `contents: write` (only the release job uses it; every other job reads). No
@@ -67,6 +69,11 @@ on:
         default: false
       stable_releases:
         description: 'On a tag push: plain vX.Y.Z tags become normal ("Latest") releases (the port''s <ENV_PREFIX>_STABLE_RELEASES variable)'
+        required: false
+        type: boolean
+        default: false
+      translate_pack:
+        description: 'Also build the Windows translation pack, as an artifact for the disc check (never published by this workflow)'
         required: false
         type: boolean
         default: false
@@ -535,6 +542,74 @@ jobs:
           if [[ ! -f "build-ci/${EXE_NAME}" && ! -f "build-ci/${EXE_NAME}.exe" ]]; then
             echo "::error::no ${EXE_NAME} executable in build-ci"; exit 1
           fi
+
+  # The Windows download without tools to install: the program as compiled parts, no game code. This runner never had the
+  # game, and its build folder (D:\a\...) names nobody's PC. Somebody with the disc then runs tools/audit_pack.py on the
+  # artifact and attaches that same file to the release (docs/RELEASING.md, "The translation pack").
+  translate:
+    name: Build translation pack
+    needs: [prepare, kits]
+    if: inputs.translate_pack
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: bash
+    env:
+      NAME: ${{ needs.prepare.outputs.product }}-v${{ needs.prepare.outputs.version }}-windows-x64
+      FOLDER: ${{ needs.prepare.outputs.product }}-${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Shared kit scripts
+        run: git submodule update --init port-common
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Download Windows kit
+        uses: actions/download-artifact@v4
+        with:
+          name: kit-windows-x64
+          path: dist
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          work="$(cygpath -m "${RUNNER_TEMP}")/pack"
+          mkdir -p "${work}/kit"
+          7z x -y -o"${work}/kit" "dist/${NAME}-build-kit.zip" >/dev/null
+          python "${work}/kit/${FOLDER}/psxrecomp/psxrecomp_cli.py" ensure-toolchain
+          python port-common/kit/build_translate_pack.py --kit "${work}/kit/${FOLDER}" --out "${work}/out" \
+            --work "${work}/build" --jobs "$(nproc)" || { tail -60 "${work}/build/build.log"; exit 1; }
+          cp "${work}/out/${NAME}-translate.zip" "${work}/out/${NAME}-translate.zip.sha256" dist/
+          bash scripts/check_release_assets.sh dist
+
+      # A disc that is not the game must be refused, with the pack's own Python and nothing else.
+      - name: Stand-in disc
+        run: |
+          set -euo pipefail
+          mkdir player
+          7z x -y -oplayer "dist/${NAME}-translate.zip" >/dev/null
+          printf 'FILE "standin.bin" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n' > player/standin.cue
+          head -c 2352 /dev/zero > player/standin.bin
+          cd "player/${FOLDER}-translate"
+          rc=0; python/python.exe translate_game.py --disc ../standin.cue || rc=$?
+          if [[ ${rc} -ne 3 ]]; then echo "::error::stand-in disc: expected exit 3, got ${rc}"; exit 1; fi
+          if [[ -e game ]]; then echo "::error::a stand-in disc made a game"; exit 1; fi
+
+      # Not "kit-...": the release job publishes what has that name.
+      - name: Upload translation pack
+        uses: actions/upload-artifact@v4
+        with:
+          name: translate-windows-x64
+          path: dist/${{ env.NAME }}-translate.*
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
 
   release:
     name: Publish release

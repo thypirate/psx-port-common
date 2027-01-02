@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# Check a folder of release assets: only build kits, each matching its .sha256, none holding a built game, disc,
+# Check a folder of release assets: build kits, each matching its .sha256, none holding a built game, disc,
 # BIOS, save or generated content; the Windows kit holding the setup launcher <PRODUCT>.exe; every kit holding what
 # RecompLauncher starts (recomplauncher.json, and play.sh + build_from_disc.sh on Linux and macOS) and the files the
-# port's player scripts need besides (packaging/port.env KIT_REQUIRED_FILES).
+# port's player scripts need besides (packaging/port.env KIT_REQUIRED_FILES). One more file may lie next to the Windows
+# kit: its translation pack (build_translate_pack.py). That one must hold exactly the files its build listed, no game
+# code, no user folder and no build folder outside GitHub's runners. The comparison with the disc is not in here: it
+# needs the disc (tools/audit_pack.py).
 #
 #   scripts/check_release_assets.sh DIR
 #

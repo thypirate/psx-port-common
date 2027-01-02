@@ -154,7 +154,12 @@ kit and OKs it before anything is published.
 ### The translation pack (Windows, not released yet)
 
 It is built from the finished Windows kit, in a folder outside every port (see [kit/README.md](../kit/README.md),
-"Translation pack"):
+"Translation pack"). For a release, GitHub builds it: the port's `release.yml` calls the shared workflow with
+`translate_pack: true`. The pack is then the artifact `translate-windows-x64` of that run. The workflow never publishes it,
+because the audit needs the disc. Download the artifact, audit it as below, and attach that same zip and its `.sha256` to
+the release.
+
+For a test on your own PC (the release check refuses such a pack, because it names your folders):
 
 ```bash
 mkdir -p <work>/kit && unzip -q dist/$P-v$V-windows-x64-build-kit.zip -d <work>/kit
@@ -164,7 +169,7 @@ python -I port-common/tools/audit_pack.py <work>/out/$P-v$V-windows-x64-translat
   --known <toolchain>/x86_64-w64-mingw32/lib --known <embedded Python zip> --known <openbios.bin>
 ```
 
-The audit must end with "clean" and exit 0. It needs the disc, so it cannot run in the release workflow. Then unzip the
+The audit must end with "clean" and exit 0. Then unzip the
 pack into a fresh folder, start `<PRODUCT>.exe`, pick the disc and press Translate and play. The game must boot and reach
 gameplay.
 
@@ -213,7 +218,8 @@ gh workflow run check-release.yml --ref main -f tag=vX.Y.Z
 gh run watch
 ```
 
-It passes only when the release holds nothing but build kits (any other asset, such as a Windows zip, fails it),
+It passes only when the release holds nothing but build kits and at most one translation pack (any other asset, such as
+a Windows zip with a built game, fails it),
 each matching its `.sha256`, none holding a built game, disc, BIOS, save, generated content or a picture, sound or
 video that is not on the allow list, and each holding its
 required files: the setup launcher in the Windows kit, `recomplauncher.json`, `play.sh` and `build_from_disc.sh` in the
