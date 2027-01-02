@@ -130,19 +130,40 @@ class TranslateGame(unittest.TestCase):
                           "About 2 minutes left.", "About 3 minutes left."])
 
     def test_time_left_while_linking(self):
-        """Measured links of Road Rash 3D: seconds since the start, results so far (of 229)."""
-        runs = {(8, 15): (21, {1: 1, 3: 26, 5: 54, 7: 91, 9: 112, 11: 139, 13: 174, 15: 215, 17: 227, 19: 227}),
-                (20, 3): (39, {2: 3, 6: 13, 10: 28, 14: 45, 18: 69, 22: 95, 26: 123, 30: 150, 34: 185, 38: 228}),
-                (52, 1): (83, {4: 0, 12: 6, 20: 33, 28: 63, 36: 95, 44: 117, 52: 136, 60: 158, 68: 182, 76: 212})}
-        for (compiling, jobs), (real, seen) in runs.items():
-            expected, progress, last = tg.link_time(compiling, jobs), tg.Progress(True), None
-            self.assertLess(abs(expected - real), 0.2 * real)
+        """Measured links of Road Rash 3D (seconds to compile, seconds to link; seconds since the start: results so far, of 229)
+        with 15, 7, 3 and 1 compilers on a quiet PC, then with 7 while other programs use half the processor."""
+        runs = {(12.5, 21.7): {1: 0, 3: 18, 5: 40, 7: 59, 9: 87, 11: 115, 13: 148, 15: 189, 17: 227, 19: 227, 21: 228},
+                (11.8, 21.3): {1: 4, 3: 16, 5: 32, 7: 51, 9: 73, 11: 93, 13: 117, 15: 142, 17: 169, 19: 208, 21: 228},
+                (25.6, 40.2): {1: 1, 5: 10, 9: 23, 13: 37, 17: 57, 21: 81, 25: 108, 29: 137, 33: 167, 37: 204},
+                (50.5, 89.1): {1: 0, 10: 2, 19: 32, 28: 60, 37: 82, 46: 110, 55: 128, 64: 152, 73: 179, 82: 210},
+                (21.3, 35.8): {1: 0, 5: 17, 9: 36, 13: 53, 17: 78, 21: 103, 25: 132, 29: 164, 33: 210}}
+        for (compiling, real), seen in runs.items():
+            expected, progress, last = tg.link_time(compiling), tg.Progress(True), None
+            self.assertLess(abs(expected - real), 0.1 * real)
             for gone, results in seen.items():
                 left = progress.left(tg.link_left(gone, results / 229, expected))
-                self.assertLess(abs(left - (real - gone)), 13, (jobs, gone))
+                self.assertLess(abs(left - (real - gone)), 11, (compiling, gone))
                 self.assertGreater(left, 0)
-                self.assertTrue(last is None or left <= last, (jobs, gone))
+                self.assertTrue(last is None or left <= last, (compiling, gone))
                 last = left
+
+    def test_time_left_while_compiling(self):
+        """15 compilers, 30 equal files, 10 seconds a file: 20 seconds to compile, 34 to link."""
+        self.assertIsNone(tg.compile_left(9, 0, 15, 0, 30))
+        self.assertAlmostEqual(tg.compile_left(5, 7.5, 0, 7.5, 30), 49)
+        self.assertAlmostEqual(tg.compile_left(10, 7.5, 15, 7.5, 30), 44)  # 15 half-done files are 7.5 done ones
+        self.assertAlmostEqual(tg.compile_left(20, 30, 0, 30, 30), 34)
+        self.assertAlmostEqual(tg.compile_left(10, 15, 0, 25, 30), 20 / 6 + 34)  # a continued run: 10 files were there
+
+    def test_running_files_are_counted(self):
+        seen = []
+        with patch.object(tg, "compile_left", lambda gone, *sizes: seen.append(sizes)):
+            self.assertEqual(self.go("--keep-work")[0], 0)
+            self.assertEqual([s[1] for s in seen], [0, 0, 0])
+            self.assertEqual([s[0] for s in seen], [s[2] for s in seen])
+            seen.clear()
+            self.assertEqual(self.go()[0], 0)
+            self.assertEqual([s[:2] for s in seen], [(0, 0)] * 3)
 
     def test_time_left_goes_up_only_when_far_too_low(self):
         progress = tg.Progress(True)

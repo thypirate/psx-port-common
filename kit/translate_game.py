@@ -29,7 +29,7 @@ from pathlib import Path
 
 NEED_BYTES = 1 << 30  # objects, compiler output and the finished game; the disc copy comes on top
 PHASES = {"translate": (0.00, 0.10), "compile": (0.10, 0.60), "link": (0.60, 0.95), "finish": (0.95, 1.00)}
-LINK_SHARE, LINK_JOB = 1.5, 0.08  # linking takes LINK_SHARE + LINK_JOB * jobs of the compile time (measured with 1, 3, 15 jobs)
+LINK_SHARE = 1.7  # linking takes this much of the compile time (measured: 1.57 to 1.81 with 1, 3, 7 and 15 jobs)
 LINK_GUESS = 25   # seconds, when a continued run compiled nothing to measure
 LOW_PRIORITY = 0x4000 if os.name == "nt" else 0  # BELOW_NORMAL_PRIORITY_CLASS: the PC stays usable
 
@@ -49,8 +49,17 @@ def time_left(seconds):
     return "About 1 minute left." if minutes <= 1 else f"About {minutes} minutes left."
 
 
-def link_time(compile_seconds, jobs):
-    return max(compile_seconds * (LINK_SHARE + LINK_JOB * jobs), 5)
+def link_time(compile_seconds):
+    return max(compile_seconds * LINK_SHARE, 5)
+
+
+def compile_left(gone, fresh, running, done, total):
+    """Seconds left of compiling and linking, or None while it is too early to say. `fresh` of the `total` bytes were compiled
+    in `gone` seconds and `done` exist; files that compile right now (`running`) count half."""
+    if fresh <= total * 0.15:
+        return None
+    whole = gone * total / (fresh + running / 2)
+    return whole * max(1 - (done + running / 2) / total, 0) + link_time(whole)
 
 
 def link_left(gone, part, expected):
@@ -181,7 +190,7 @@ def compile_all(root, pack, sources, work, jobs, progress):
     base = hashlib.sha256((json.dumps(pack["compile"]) + pack["version"] + decls.hexdigest()).encode()).hexdigest()
     clang, done, lock = root / "compiler" / "bin" / "clang.exe", [0], threading.Lock()
     total = sum(f.stat().st_size for f in sources)
-    stop, began, fresh = threading.Event(), time.monotonic(), [0]
+    stop, began, fresh, running = threading.Event(), time.monotonic(), [0], [0]
 
     def one(source):
         if stop.is_set():
@@ -189,7 +198,10 @@ def compile_all(root, pack, sources, work, jobs, progress):
         obj = objects / (source.name + ".obj")
         stamp, want = objects / (source.name + ".stamp"), base + sha256(source)
         kept = obj.is_file() and stamp.is_file() and stamp.read_text(encoding="utf-8") == want
+        size = source.stat().st_size
         if not kept:
+            with lock:
+                running[0] += size
             part = obj.with_suffix(".part")
             try:
                 run([clang, *pack["compile"], "-c", source, "-o", part], root, f"compiling {source.name}", cwd=engine)
@@ -199,20 +211,20 @@ def compile_all(root, pack, sources, work, jobs, progress):
             os.replace(part, obj)
             stamp.write_text(want, encoding="utf-8")
         with lock:
-            size = source.stat().st_size
             done[0] += size
             fresh[0] += 0 if kept else size
+            running[0] -= 0 if kept else size
             text = f"Translating the game code: {100 * done[0] // total}%."
-            if fresh[0] > total // 12:
-                whole = (time.monotonic() - began) * total / fresh[0]
-                text += " " + time_left(progress.left(whole * (1 - done[0] / total) + link_time(whole, jobs)))
+            left = compile_left(time.monotonic() - began, fresh[0], running[0], done[0], total)
+            if left is not None:
+                text += " " + time_left(progress.left(left))
             progress.phase("compile", done[0] / total, text)
 
     with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
         waiting = [pool.submit(one, f) for f in sorted(sources, key=lambda f: -f.stat().st_size)]
         for f in waiting:
             f.result()
-    seconds = (time.monotonic() - began) * total / fresh[0] if fresh[0] > total // 12 else None
+    seconds = (time.monotonic() - began) * total / fresh[0] if fresh[0] > total * 0.15 else None
     return {f: objects / (f.name + ".obj") for f in sources}, seconds
 
 
@@ -310,7 +322,7 @@ def main():
         work, out = root / "work", (a.out or root / "game").resolve()
         sources, dispatch = translate(root, pack, disc, a.skip_hash_check, progress)
         objects, seconds = compile_all(root, pack, sources + [dispatch], work, jobs, progress)
-        expected = link_time(seconds, jobs) if seconds else LINK_GUESS
+        expected = link_time(seconds) if seconds else LINK_GUESS
         exe = link(root, pack, [objects[f] for f in sources], objects[dispatch], work, jobs, expected, progress)
         target = finish(root, pack, exe, out, progress)
         if not a.keep_work:
