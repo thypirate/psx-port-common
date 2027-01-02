@@ -29,8 +29,7 @@ from pathlib import Path
 
 NEED_BYTES = 1 << 30  # objects, compiler output and the finished game; the disc copy comes on top
 PHASES = {"translate": (0.00, 0.10), "compile": (0.10, 0.60), "link": (0.60, 0.95), "finish": (0.95, 1.00)}
-LINK_SHARE = 1.5  # linking takes about this much of the compile time (measured: 0.7 on a busy PC, 2.2 on a quiet one)
-VISIBLE = 0.8     # of the link: the linker writes one cache file per game object, then the program
+LINK_SHARE, LINK_JOB = 1.5, 0.08  # linking takes LINK_SHARE + LINK_JOB * jobs of the compile time (measured with 1, 3, 15 jobs)
 LINK_GUESS = 25   # seconds, when a continued run compiled nothing to measure
 LOW_PRIORITY = 0x4000 if os.name == "nt" else 0  # BELOW_NORMAL_PRIORITY_CLASS: the PC stays usable
 
@@ -50,9 +49,27 @@ def time_left(seconds):
     return "About 1 minute left." if minutes <= 1 else f"About {minutes} minutes left."
 
 
+def link_time(compile_seconds, jobs):
+    return max(compile_seconds * (LINK_SHARE + LINK_JOB * jobs), 5)
+
+
+def link_left(gone, part, expected):
+    """Seconds left of a link that runs for `gone` seconds and shows `part` (0..1) of its results. The first results are the
+    slow ones, so the clock counts at first and the results from the middle on. Never 0: only the end is the end."""
+    trust = min(1.0, 2 * part)
+    seen = gone / (0.15 + 0.8 * part) - gone
+    return max((expected - gone) * (1 - trust) + seen * trust, gone * (0.05 + 0.45 * (1 - part)))
+
+
 class Progress:
     def __init__(self, as_json):
-        self.as_json = as_json
+        self.as_json, self.shown = as_json, None
+
+    def left(self, seconds):
+        """The time left to show. It does not go up, unless the old value was far too low."""
+        if self.shown is None or seconds < self.shown or seconds > 1.5 * self.shown + 10:
+            self.shown = seconds
+        return self.shown
 
     def _emit(self, **event):
         # The setup program reads one line, without spaces after the colons and without escapes.
@@ -188,7 +205,7 @@ def compile_all(root, pack, sources, work, jobs, progress):
             text = f"Translating the game code: {100 * done[0] // total}%."
             if fresh[0] > total // 12:
                 whole = (time.monotonic() - began) * total / fresh[0]
-                text += " " + time_left(whole * (1 - done[0] / total) + whole * LINK_SHARE)
+                text += " " + time_left(progress.left(whole * (1 - done[0] / total) + link_time(whole, jobs)))
             progress.phase("compile", done[0] / total, text)
 
     with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
@@ -201,22 +218,18 @@ def compile_all(root, pack, sources, work, jobs, progress):
 
 @contextlib.contextmanager
 def watching(progress, name, measure, expected, text):
-    """Progress of a step that prints none. measure() gives its visible part, 0..1, which takes about VISIBLE of the time;
-    the rest goes by the clock, slower and slower, so it never claims to be finished."""
+    """Progress of a step that prints none. measure() gives the part of its results that exists, 0..1."""
     ended, began = threading.Event(), time.monotonic()
 
     def watch():
-        full = None
+        bar = 0.0
         while not ended.wait(1):
-            gone, part = time.monotonic() - began, measure() * VISIBLE
-            if part >= VISIBLE:
-                full = full or gone
-                part, left = 1 - (1 - VISIBLE) * full / gone, full / VISIBLE - gone
-            else:
-                left = gone * (1 - part) / part if part > 0.1 else expected - gone
-            progress.phase(name, part, f"{text} {time_left(left)}")
+            gone = time.monotonic() - began
+            left = progress.left(link_left(gone, measure(), expected))
+            bar = max(bar, gone / (gone + left))
+            progress.phase(name, bar, f"{text} {time_left(left)}")
 
-    progress.phase(name, 0, f"{text} {time_left(expected)}")
+    progress.phase(name, 0, f"{text} {time_left(progress.left(expected))}")
     thread = threading.Thread(target=watch, daemon=True)
     thread.start()
     try:
@@ -297,7 +310,7 @@ def main():
         work, out = root / "work", (a.out or root / "game").resolve()
         sources, dispatch = translate(root, pack, disc, a.skip_hash_check, progress)
         objects, seconds = compile_all(root, pack, sources + [dispatch], work, jobs, progress)
-        expected = max(seconds * LINK_SHARE, 5) if seconds else LINK_GUESS
+        expected = link_time(seconds, jobs) if seconds else LINK_GUESS
         exe = link(root, pack, [objects[f] for f in sources], objects[dispatch], work, jobs, expected, progress)
         target = finish(root, pack, exe, out, progress)
         if not a.keep_work:

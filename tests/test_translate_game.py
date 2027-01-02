@@ -129,6 +129,25 @@ class TranslateGame(unittest.TestCase):
                          ["Almost done.", "About 10 seconds left.", "About 55 seconds left.", "About 1 minute left.",
                           "About 2 minutes left.", "About 3 minutes left."])
 
+    def test_time_left_while_linking(self):
+        """Measured links of Road Rash 3D: seconds since the start, results so far (of 229)."""
+        runs = {(8, 15): (21, {1: 1, 3: 26, 5: 54, 7: 91, 9: 112, 11: 139, 13: 174, 15: 215, 17: 227, 19: 227}),
+                (20, 3): (39, {2: 3, 6: 13, 10: 28, 14: 45, 18: 69, 22: 95, 26: 123, 30: 150, 34: 185, 38: 228}),
+                (52, 1): (83, {4: 0, 12: 6, 20: 33, 28: 63, 36: 95, 44: 117, 52: 136, 60: 158, 68: 182, 76: 212})}
+        for (compiling, jobs), (real, seen) in runs.items():
+            expected, progress, last = tg.link_time(compiling, jobs), tg.Progress(True), None
+            self.assertLess(abs(expected - real), 0.2 * real)
+            for gone, results in seen.items():
+                left = progress.left(tg.link_left(gone, results / 229, expected))
+                self.assertLess(abs(left - (real - gone)), 13, (jobs, gone))
+                self.assertGreater(left, 0)
+                self.assertTrue(last is None or left <= last, (jobs, gone))
+                last = left
+
+    def test_time_left_goes_up_only_when_far_too_low(self):
+        progress = tg.Progress(True)
+        self.assertEqual([progress.left(s) for s in (40, 30, 50, 29, 60)], [40, 30, 30, 29, 60])
+
     def test_link_progress_never_ends_early(self):
         out, seen = io.StringIO(), iter(range(10**6))
         with patch.object(tg.threading.Event, "wait", lambda self, t=None: self.is_set() or time.sleep(0.002)), \
