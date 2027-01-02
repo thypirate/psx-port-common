@@ -141,6 +141,8 @@ def main():
         print("the pack is empty", file=sys.stderr)
         return 2
     print(f"{a.pack}: {count} files, {total / 1e6:.0f} MB checked; {skipped} official files not compared with the disc")
+    if a.pack.is_file():  # ties this output to one file: kit/attach_translate_pack.py asks for it
+        print(f"sha256 {hashlib.sha256(a.pack.read_bytes()).hexdigest()}")
     if not a.no_control:
         found = {"disc bytes": control,
                  "game code": game_names("x.obj", b"\0\0func_%08X\0" % (low + 0x1234), low, low + 0x10000) != [],
