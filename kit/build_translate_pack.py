@@ -32,6 +32,9 @@ import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import pack_launcher
+
 STUBS = {  # the names that configure looks for in generated C; no code (see build_kit_cache.sh, write_stubs)
     "{stem}_dispatch.c": '/* stand-in: no game code; #include "psx_static_calls.h"; PSX_NATIVE_TAIL_GAME_V1 */\n'
                          "int psx_game_text_native_ok(unsigned a);\nint psx_game_text_native_ok_full(unsigned a);\n"
@@ -237,6 +240,10 @@ def main():
     check_clean(kit, stem)
     if (kit / "aot").exists():
         die("ports with an overlay recipe (aot/) are not supported yet")
+    try:
+        profile = pack_launcher.make((kit / "recomplauncher.json").read_text(encoding="utf-8"), product + ".exe", exe + ".exe")
+    except (OSError, ValueError, KeyError) as error:
+        die(f"no RecompLauncher file for the pack: {error}")
 
     src, log = work / "src", work / "build.log"
     build = src / "build-release"
@@ -407,6 +414,7 @@ def main():
     for f in kit.iterdir():
         if f.name.startswith("LICENSE") or f.name == "VERSION":
             shutil.copyfile(f, root / f.name)
+    (root / "recomplauncher.json").write_text(profile, encoding="utf-8", newline="\n")
 
     game = cli.load_sections(src / "game.toml")
     sizes = (game.get("prepare_disc") or {}).get("known_sizes") or [700 << 20]

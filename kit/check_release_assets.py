@@ -11,8 +11,9 @@ import zlib
 from pathlib import Path
 
 # Only load the pinned validator beside this script, never code in the archive or stage.
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "tools"), str(Path(__file__).resolve().parent)]
 import audit_release
+import pack_launcher
 import pack_scan
 
 # Keep the kit-specific rules in addition to the generic Skills policy.
@@ -54,7 +55,7 @@ PACK_PROGRAMS = re.compile(r"compiler/bin/[^/]+\.exe|python/pythonw?\.exe|produc
                            r"(?:product/overlay_toolchain|translate/build-recompiler)/psxrecomp-(?:bios|game)\.exe")
 PACK_REQUIRED = {"LICENSE", "VERSION", "game.toml", "translate_game.py", "engine/pack.json", "translate/game.toml",
                  "python/python.exe", "python/LICENSE.txt", "compiler/bin/clang.exe", "compiler/LICENSE.TXT",
-                 "bios/openbios.bin", "bios/OpenBIOS.LICENSE"}
+                 "bios/openbios.bin", "bios/OpenBIOS.LICENSE", "recomplauncher.json"}
 
 
 def check_paths(paths, exe, deny=(), allow=(), media_allow=()):
@@ -125,6 +126,9 @@ def check_pack(path, exe, setup):
             raise ValueError(f"{path.name}: engine/pack.json is for another product or version")
         if not {"@game-full", "@game-dispatch"} <= set(pack["link"]["inputs"]):
             raise ValueError(f"{path.name}: engine/pack.json has no gap for the game's code")
+        wrong = pack_launcher.problems(archive.read(top + "recomplauncher.json").decode("utf-8"), setup, pack["exe"])
+        if wrong:
+            raise ValueError(f"{path.name}: recomplauncher.json: {wrong}")
         # Nothing may come in after the build: the list of files and their contents must be the builder's.
         listed = set(pack["files"]) | {"engine/pack.json"}
         if listed != set(files):
