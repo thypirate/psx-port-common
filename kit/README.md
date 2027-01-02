@@ -62,38 +62,47 @@ The tests use temporary kits and synthetic disc sectors.
 
 ## Translation pack
 
-A second Windows download, next to the build kit. It holds the program as compiled parts, a compiler and a Python, so the
-player needs no tools and no network. It holds no game code: `translate_game.py` translates the player's own disc and links
-the result with those parts. Measured on Road Rash 3D with a 16-thread PC: 102 MB zip, about a minute from disc to game.
-The instructions are the same as in a build from the kit; only the order of constants in memory differs.
+A second Windows download, next to the build kit. It holds the program as compiled parts, a compiler and a Python, so
+the player needs no tools and no network. It holds no game code: `translate_game.py` translates the player's own disc
+and links the result with those parts. The instructions are the same as in a kit build; only the order of constants in
+memory differs.
+
+Measured on Road Rash 3D: the zip is 109 MB. From disc to game takes about a minute on a PC with 16 threads, and 80 to
+95 seconds on 4 of them.
 
 Two things keep game code out, and a release needs both:
 
-1. **Where it is built.** `build_translate_pack.py` starts from an extracted build kit in a folder where the game never
-   existed, and refuses a kit that holds disc data or generated C. This is the main protection.
-2. **The audit.** `tools/audit_pack.py` looks in every file for pieces of the disc, for names of translated functions and
-   for private paths. It plants one example of each and must find all three. It cannot recognise translated code whose
-   names were removed, because compiled C shares no bytes with the disc. So a clean audit does not make up for a pack
-   built elsewhere.
+1. **Where it is built.** `build_translate_pack.py` starts from an extracted kit, in a folder where the game never
+   existed. It refuses a kit that holds disc data or generated C. This is the main protection.
+2. **The audit.** `tools/audit_pack.py` looks for disc pieces, translated function names and private paths. It plants
+   one example of each and must find all three. It cannot recognise translated code whose names were removed, because
+   compiled C shares no bytes with the disc. So a clean audit does not make up for a pack built elsewhere.
 
-The player sees one window. The pack's root holds the kit's setup program; next to `engine/pack.json` it asks for the disc
-only, runs `translate_game.py` with progress, time left and Cancel, and then starts the game. Later starts go straight to
-the game. This needs a kit whose framework has `host/psx_translate_pack.h` and a launcher with `prepare_cancel`; an older
-setup program does not know packs. Cancel, a closed window or a crash also end the compilers, and the next try goes on from
-the finished parts. The finished game lies in `game/`, with its saves and settings.
+The player sees one window: the kit's setup program, which finds `engine/pack.json` beside it. It asks only for the
+disc, runs `translate_game.py` with progress, time left and Cancel, then starts the game. Later starts go straight to
+the game. The kit's framework needs `host/psx_translate_pack.h` and its launcher needs `prepare_cancel`. An older
+setup program does not know packs. Cancel, a closed window or a crash also end the compilers, and the next try
+continues from the finished parts. The game, its saves and its settings are in `game/`.
 
 `translate_game.py` exits with 0 (done), 1 (failed), 2 (wrong use or damaged pack), 3 (wrong disc) or 4 (not enough disk
 space). `--json-progress` prints the progress for a screen. A stopped run continues where it was.
 
-Limits today: Windows only; no `.chd` discs; ports with an `aot/` folder are refused; the finished game names the pack's
-compiler by its full path, so the folder must not move after the build; one disc only, so not for Syphon Filter 2 yet.
-With the player's own BIOS the first start takes as long as in a kit build (218 s on the same PC). Not tested yet: another
-PC, and a processor with slow cores.
+Limits today:
 
-`check_release_assets.py` accepts one pack next to the Windows kit of the same version. It refuses a pack whose files are
-not exactly the ones that the build listed in `engine/pack.json`. It also refuses one that names translated functions, a
-user folder or a build folder outside GitHub's runners (`D:\a\`), so a pack built on your own PC is for tests only. This
-check has no disc: a release also needs the audit above.
+- Windows only. No `.chd` discs.
+- One disc only. Syphon Filter 2 is not supported yet, and ports with an `aot/` folder are refused.
+- The finished game names the pack's compiler by its full path, so the folder must not move after the build.
+- A pack built on GitHub has only the OpenGL and Software renderers, because GitHub's runners have no Vulkan SDK.
+- With the player's own BIOS, the first start takes about two minutes on 4 threads, as in a kit build.
+- Not tested yet: another PC and a processor with slow cores.
+
+`check_release_assets.py` accepts one pack beside the Windows kit of the same version. It refuses a pack with:
+
+- files that are not exactly the ones listed in `engine/pack.json`;
+- an unlisted program, folder or picture, or a save or disc file;
+- translated function names, a user folder or a build folder outside GitHub's runners (`D:\a\`).
+
+So a pack built on your own PC is for tests only. This check has no disc, so a release also needs the audit above.
 
 ## packaging/port.env
 
