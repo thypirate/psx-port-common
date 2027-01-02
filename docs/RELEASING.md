@@ -153,25 +153,37 @@ kit and OKs it before anything is published.
 
 ### The translation pack (Windows, not released yet)
 
-It is built from the finished Windows kit, in a folder outside every port (see [kit/README.md](../kit/README.md),
-"Translation pack"). For a release, GitHub builds it: the port's `release.yml` calls the shared workflow with
-`translate_pack: true`. The pack is then the artifact `translate-windows-x64` of that run. The workflow never publishes it,
-because the audit needs the disc. Download the artifact, audit it as below, and attach that same zip and its `.sha256` to
-the release.
+Build the pack from the finished Windows kit in a folder outside every port (see [kit/README.md](../kit/README.md),
+"Translation pack"). For a release:
 
-For a test on your own PC (the release check refuses such a pack, because it names your folders):
+1. Run the port's `release.yml` with `translate_pack=true`. The port needs that input and must pass it on to the
+   shared workflow. GitHub then builds the pack as the artifact `translate-windows-x64`. The workflow never publishes
+   it, because the audit needs the disc.
+2. Download the artifact.
+3. Audit it with the `audit_pack.py` command below. The audit must end with "clean" and exit 0.
+4. In a fresh folder, unzip the pack, start `<PRODUCT>.exe`, pick the disc and press Translate and play. The game must
+   boot and reach gameplay.
+5. Attach that same zip and its `.sha256` to the release. Never attach another build.
+
+```bash
+gh workflow run release.yml --ref main -f publish=false -f translate_pack=true
+gh run download <run> -n translate-windows-x64 -D <work>/out
+```
+
+For a test you can build it on your own PC. The release check refuses such a pack, because it names your folders:
 
 ```bash
 mkdir -p <work>/kit && unzip -q dist/$P-v$V-windows-x64-build-kit.zip -d <work>/kit
 python port-common/kit/build_translate_pack.py --kit <work>/kit/$P-$V --out <work>/out --work <work>/build
+```
+
+The audit, for both:
+
+```bash
 python -I port-common/tools/audit_pack.py <work>/out/$P-v$V-windows-x64-translate.zip --disc <track1.bin> \
   --toml game.toml --against <retail BIOS> --known <toolchain>/bin --known <toolchain>/lib/clang \
   --known <toolchain>/x86_64-w64-mingw32/lib --known <embedded Python zip> --known <openbios.bin>
 ```
-
-The audit must end with "clean" and exit 0. Then unzip the
-pack into a fresh folder, start `<PRODUCT>.exe`, pick the disc and press Translate and play. The game must boot and reach
-gameplay.
 
 ### Setup launcher
 
@@ -218,14 +230,13 @@ gh workflow run check-release.yml --ref main -f tag=vX.Y.Z
 gh run watch
 ```
 
-It passes only when the release holds nothing but build kits and at most one translation pack (any other asset, such as
-a Windows zip with a built game, fails it),
-each matching its `.sha256`, none holding a built game, disc, BIOS, save, generated content or a picture, sound or
-video that is not on the allow list, and each holding its
-required files: the setup launcher in the Windows kit, `recomplauncher.json`, `play.sh` and `build_from_disc.sh` in the
-Linux and macOS kits, and the port's `<KIT_REQUIRED_FILES>`. If it fails, delete the bad asset
-(`gh release delete-asset vX.Y.Z FILE`). The same checks run offline on a local kit with
-`scripts/check_release_assets.sh DIR` (a folder holding the kits and their `.sha256` files).
+It passes only when the release holds nothing but build kits and at most one translation pack next to the Windows kit.
+Any other asset, such as a Windows zip with a built game, fails it. Each file must match its `.sha256`. None may hold
+a built game, disc, BIOS, save, generated content, or a picture, sound or video that is not on the allow list. Every
+kit needs `BUILD_FROM_DISC.txt`, `recomplauncher.json` and the port's `<KIT_REQUIRED_FILES>`. The Windows kit also
+needs the setup launcher, and the Linux and macOS kits `play.sh` and `build_from_disc.sh`. If the check fails, delete
+the bad asset with `gh release delete-asset vX.Y.Z FILE`. To run the same checks offline, give
+`scripts/check_release_assets.sh DIR` a folder with the kits and their `.sha256` files.
 
 ## Releasing fixes without what came after them (release branch)
 
