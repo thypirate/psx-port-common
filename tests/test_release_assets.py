@@ -13,6 +13,9 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "kit"))
+import pack_launcher
+
 BASE = ["BUILD_FROM_DISC.txt", "recomplauncher.json", "play.sh", "build_from_disc.sh", "scripts/extra.py",
         "psxrecomp/generated/OpenBIOS_full.c", "psxrecomp/tests/oracle_dispatch.c", "psxrecomp/bios/openbios.bin"]
 
@@ -23,9 +26,21 @@ def checksum(path, marker=" *", newline="\n"):
     sidecar.write_bytes((digest + marker + path.name + newline).encode())
     return sidecar
 
+# The launcher file of a kit, as the ports write it, and the one that the builder makes of it.
+KIT_LAUNCHER = {
+    "format": 1, "name": "Example", "repo": "somebody/example",
+    "inputs": [{"id": "game", "role": "game", "label": "Example (USA). Pick a .cue with its .bin beside it, or a .chd. Keep both.",
+                "formats": [{"type": "file", "extensions": ["cue", "chd"]}], "check": {"ids": ["SLUS-00000"]}}],
+    "prepare": {"program": ["Example.exe", "build_from_disc.sh"], "args": ["--prepare", "--disc={input:game}"],
+                "env": {"CCACHE_DIR": "{data}/cache/ccache"}, "label": "Building",
+                "done": ["{install}/build-release/psxrecomp_prepared.txt"]},
+    "start": {"program": ["Example.exe", "play.sh"], "args": ["--disc", "{input:game}"], "env": {"RECOMP_UPDATE_CHECK": "0"}},
+    "saves": ["{install}/saves/*.mcd"]}
+PACK_LAUNCHER = pack_launcher.make(json.dumps(KIT_LAUNCHER), "Example.exe", "Example_Recompiled.exe")
+
 # A small translation pack. Compiled files start with a zero byte; the build folder is GitHub's.
 PACK = {"Example.exe": b"\0D:\\a\\_temp\\work\\src\\main.c\0", "LICENSE": b"x", "VERSION": b"1\n", "game.toml": b"x",
-        "translate_game.py": b"x", "python/python.exe": b"\0D:\\a\\1\\b\\python.pdb\0", "python/LICENSE.txt": b"x",
+        "recomplauncher.json": PACK_LAUNCHER.encode(), "translate_game.py": b"x", "python/python.exe": b"\0D:\\a\\1\\b\\python.pdb\0", "python/LICENSE.txt": b"x",
         "compiler/bin/clang.exe": b"\0F:\\dd\\vctools\\crt\\x.c\0", "compiler/LICENSE.TXT": b"x",
         "bios/openbios.bin": b"\0x", "bios/OpenBIOS.LICENSE": b"x", "product/bios/openbios.bin": b"\0x",
         "product/assets/img/flags.png": b"x", "translate/psxrecomp/bios/openbios.bin": b"\0x",
@@ -170,7 +185,10 @@ class AssetsTest(unittest.TestCase):
                 {"Example_Recompiled.exe": b"\0"}, {"product/other.exe": b"\0"}, {"game/x.txt": b"x"}, {"work/x.txt": b"x"},
                 {"translate/generated/x.c": b"x"}, {"product/saves/card.txt": b"x"}, {"translate/disc.cue": b"x"},
                 {"product/bios/scph1001.bin": b"x"}, {"product/assets/cover.png": b"x"}, {"docs/x.txt": b"x"},
-                {"Example.exe": None}, {"compiler/LICENSE.TXT": None}, {"translate/game.toml": b"[game]\n"}):
+                {"Example.exe": None}, {"compiler/LICENSE.TXT": None}, {"translate/game.toml": b"[game]\n"},
+                {"recomplauncher.json": None}, {"recomplauncher.json": b"x"}, {"recomplauncher.json": json.dumps(KIT_LAUNCHER).encode()},
+                {"recomplauncher.json": PACK_LAUNCHER.replace("game/saves", "saves").encode()},
+                {"recomplauncher.json": PACK_LAUNCHER.replace('"cue"', '"cue", "chd"').encode()}):
             with self.subTest(change=str(change)[:70]):
                 self.pack(change)
                 self.verify(False)
@@ -178,6 +196,23 @@ class AssetsTest(unittest.TestCase):
             with self.subTest(**more):
                 self.pack(**more)
                 self.verify(False)
+
+    def test_pack_launcher_file(self):
+        made, kit = json.loads(PACK_LAUNCHER), KIT_LAUNCHER
+        self.assertEqual(made["inputs"][0]["label"], "Example (USA). Pick a .cue with its .bin beside it. Keep both.")
+        self.assertEqual(made["inputs"][0]["formats"], [{"type": "file", "extensions": ["cue"]}])
+        self.assertEqual(made["prepare"]["done"], ["{install}/game/Example_Recompiled.exe"])
+        self.assertNotIn("env", made["prepare"])
+        self.assertEqual(made["saves"], ["{install}/game/saves/*.mcd"])
+        self.assertEqual(made["start"], {**kit["start"], "program": ["Example.exe"]})
+        self.assertEqual({k: made[k] for k in ("format", "name", "repo")}, {k: kit[k] for k in ("format", "name", "repo")})
+        # A kit without a prepare step gets one in its pack, and a text that this cannot change stops the build.
+        plain = {k: v for k, v in kit.items() if k != "prepare"}
+        self.assertEqual(json.loads(pack_launcher.make(json.dumps(plain), "Example.exe", "Example_Recompiled.exe")), made)
+        for change in ({"saves": ["{data}/saves"]}, {"saves": []}, {"saves": ["{install}/build-release/card.mcd"]},
+                       {"inputs": [{**kit["inputs"][0], "label": "A .cue or .chd file"}]}):
+            with self.subTest(change=str(change)[:60]), self.assertRaises(ValueError):
+                pack_launcher.make(json.dumps({**kit, **change}), "Example.exe", "Example_Recompiled.exe")
 
     def test_translation_pack_changed_after_the_build(self):
         self.windows_kit()

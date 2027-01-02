@@ -11,6 +11,7 @@ stay the same). Every script here finds the port two folders up (`<port>/port-co
 | `build_kit_cache.sh` | prebuilt emitters + framework compiler cache for the Windows kit |
 | `build_translate_pack.py` | builds the translation pack from a Windows kit (see "Translation pack") |
 | `translate_game.py` | the player's side of that pack: disc in, finished game out |
+| `pack_launcher.py` | makes the pack's `recomplauncher.json` from the kit's, for RecompLauncher |
 | `standin_names.txt` | the framework functions that translated code calls; the pack's stand-in game calls them too |
 | `check_release_assets.sh` | checks a folder of release assets (local `dist/`, or a published release) |
 | `check_release_assets.py` | applies shared path checks to both staged trees and archives, then verifies release checksums and layout in assets mode |
@@ -83,6 +84,11 @@ disc, runs `translate_game.py` with progress, time left and Cancel, then starts 
 the game. The kit's framework needs `host/psx_translate_pack.h` and its launcher needs `prepare_cancel`. An older
 setup program does not know packs. Cancel, a closed window or a crash also end the compilers, and the next try
 continues from the finished parts. The game, its saves and its settings are in `game/`.
+
+RecompLauncher takes one Windows file from a release. Kit and pack score the same in its rule, so it may take either.
+`pack_launcher.py` therefore gives the pack its own `recomplauncher.json`: the setup step is the setup program's
+`--prepare`, the finished game and the saves are in `game/`, and `.chd` is not offered. The builder stops when the
+kit's file says something that it cannot change.
 
 `translate_game.py` exits with 0 (done), 1 (failed), 2 (wrong use or damaged pack), 3 (wrong disc) or 4 (not enough disk
 space). `--json-progress` prints the progress for a screen. A stopped run continues where it was.

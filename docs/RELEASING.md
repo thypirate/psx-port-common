@@ -234,9 +234,9 @@ It passes only when the release holds nothing but build kits and at most one tra
 Any other asset, such as a Windows zip with a built game, fails it. Each file must match its `.sha256`. None may hold
 a built game, disc, BIOS, save, generated content, or a picture, sound or video that is not on the allow list. Every
 kit needs `BUILD_FROM_DISC.txt`, `recomplauncher.json` and the port's `<KIT_REQUIRED_FILES>`. The Windows kit also
-needs the setup launcher, and the Linux and macOS kits `play.sh` and `build_from_disc.sh`. If the check fails, delete
-the bad asset with `gh release delete-asset vX.Y.Z FILE`. To run the same checks offline, give
-`scripts/check_release_assets.sh DIR` a folder with the kits and their `.sha256` files.
+needs the setup launcher, and the Linux and macOS kits `play.sh` and `build_from_disc.sh`. A translation pack needs its
+own `recomplauncher.json`. If the check fails, delete the bad asset with `gh release delete-asset vX.Y.Z FILE`. To run
+the same checks offline, give `scripts/check_release_assets.sh DIR` a folder with the kits and their `.sha256` files.
 
 ## Releasing fixes without what came after them (release branch)
 
