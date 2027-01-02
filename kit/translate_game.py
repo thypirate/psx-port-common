@@ -9,7 +9,8 @@ objects are kept in work/ until the game is complete.
 
 --json-progress prints one JSON object per line, compact and in UTF-8 as the setup program reads it:
 {"event":"phase","phase":...,"pct":0..1,"message":...}, then {"event":"result","ok":true,"exe":...} or
-{"event":"error","message":...,"code":...}. The messages are written for the player and name the time left.
+{"event":"error","message":...,"code":...}. The messages are written for the player and name the time left. An error can
+also have "details" for a report, such as the hashes of a wrong disc; without --json-progress they are a second line.
 Exit status: 0 done, 1 failed, 2 wrong use or damaged pack, 3 wrong disc, 4 not enough disk space.
 
 Shared by the ports (psx-port-common, MIT). Standard library only.
@@ -35,9 +36,22 @@ LOW_PRIORITY = 0x4000 if os.name == "nt" else 0  # BELOW_NORMAL_PRIORITY_CLASS: 
 
 
 class Failed(Exception):
-    def __init__(self, message, code=1):
+    """details: for a report. The setup window shows the message only."""
+    def __init__(self, message, code=1, details=None):
         super().__init__(message)
-        self.code = code
+        self.code, self.details = code, details
+
+
+NO_MEMORY = "there is not enough free memory. Close other programs, then try again."
+NO_MEMORY_WORDS = ("bad_alloc", "bad allocation", "out of memory", "not enough memory", "paging file is too small",
+                   "insufficient system resources", "memoryerror")
+NO_MEMORY_EXITS = (0xE0000008, 0xC0000017, 0xC000012D)  # LLVM, and Windows when it cannot give more
+NO_MEMORY_ERRORS = (8, 14, 1450, 1455)  # the same as Windows error numbers
+
+
+def no_memory(code, text):
+    """Did a program that failed run out of memory?"""
+    return code & 0xFFFFFFFF in NO_MEMORY_EXITS or any(word in text.lower() for word in NO_MEMORY_WORDS)
 
 
 def time_left(seconds):
@@ -95,8 +109,11 @@ class Progress:
     def result(self, **fields):
         self._emit(event="result", ok=True, message=f"Done: {fields['exe']}", **fields)
 
-    def error(self, message, code):
-        self._emit(event="error", message=message[:1].upper() + message[1:], code=code)
+    def error(self, message, code, details=None):
+        more = {"details": details} if details else {}
+        self._emit(event="error", message=message[:1].upper() + message[1:], code=code, **more)
+        if details and not self.as_json:
+            print(f"Details: {details}", flush=True)
 
 
 def sha256(path):
@@ -135,6 +152,8 @@ def run(cmd, root, what, cwd=None):
                        encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, creationflags=LOW_PRIORITY)
     if r.returncode:
         tail = (r.stderr or r.stdout).strip()[-1500:]
+        if no_memory(r.returncode, r.stderr + r.stdout):
+            raise Failed(NO_MEMORY, details=f"{what} failed (exit {r.returncode}):\n{tail}")
         raise Failed(f"{what} failed (exit {r.returncode}):\n{tail}", 4 if "no space left" in tail.lower() else 1)
     return r
 
@@ -165,7 +184,9 @@ def translate(root, pack, disc, skip_hash, progress):
     code = p.wait()
     if code == 3:
         raise Failed("this is not the disc that this version needs. Use an image of your own disc, in the release that "
-                     f"the README names.\nDetails: {error or tail[-1:]}", 3)
+                     "the README names.", 3, error or "\n".join(tail[-1:]))
+    if code and no_memory(code, "\n".join(tail)):
+        raise Failed(NO_MEMORY, details=error or f"exit {code}")
     if code:
         raise Failed(error or "the translation failed:\n" + "\n".join(tail))
     sources = sorted((project / "generated").glob(pack["game"]["full_glob"]), key=lambda f: f.name)
@@ -331,9 +352,15 @@ def main():
         progress.result(exe=str(target))
         return 0
     except Failed as exc:
-        progress.error(str(exc), exc.code)
+        progress.error(str(exc), exc.code, exc.details)
         return exc.code
+    except MemoryError:
+        progress.error(NO_MEMORY, 1)
+        return 1
     except OSError as exc:
+        if getattr(exc, "winerror", 0) in NO_MEMORY_ERRORS or exc.errno == 12:
+            progress.error(NO_MEMORY, 1, str(exc))
+            return 1
         code = 4 if getattr(exc, "winerror", 0) in (39, 112) or exc.errno == 28 else 1
         progress.error(f"{exc}", code)
         return code
