@@ -88,7 +88,12 @@ space). `--json-progress` prints the progress for a screen. A stopped run contin
 Limits today: Windows only; no `.chd` discs; ports with an `aot/` folder are refused; the finished game names the pack's
 compiler by its full path, so the folder must not move after the build; one disc only, so not for Syphon Filter 2 yet.
 With the player's own BIOS the first start takes as long as in a kit build (218 s on the same PC). Not tested yet: another
-PC, and fewer than 16 threads. `check_release_assets.py` does not know this zip yet, so do not publish one.
+PC, and a processor with slow cores.
+
+`check_release_assets.py` accepts one pack next to the Windows kit of the same version. It refuses a pack whose files are
+not exactly the ones that the build listed in `engine/pack.json`. It also refuses one that names translated functions, a
+user folder or a build folder outside GitHub's runners (`D:\a\`), so a pack built on your own PC is for tests only. This
+check has no disc: a release also needs the audit above.
 
 ## packaging/port.env
 

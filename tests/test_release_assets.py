@@ -1,6 +1,7 @@
 """Exercise the Bash entry point in a miniature port, offline."""
 import hashlib
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -21,6 +22,16 @@ def checksum(path, marker=" *", newline="\n"):
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     sidecar.write_bytes((digest + marker + path.name + newline).encode())
     return sidecar
+
+# A small translation pack. Compiled files start with a zero byte; the build folder is GitHub's.
+PACK = {"Example.exe": b"\0D:\\a\\_temp\\work\\src\\main.c\0", "LICENSE": b"x", "VERSION": b"1\n", "game.toml": b"x",
+        "translate_game.py": b"x", "python/python.exe": b"\0D:\\a\\1\\b\\python.pdb\0", "python/LICENSE.txt": b"x",
+        "compiler/bin/clang.exe": b"\0F:\\dd\\vctools\\crt\\x.c\0", "compiler/LICENSE.TXT": b"x",
+        "bios/openbios.bin": b"\0x", "bios/OpenBIOS.LICENSE": b"x", "product/bios/openbios.bin": b"\0x",
+        "product/assets/img/flags.png": b"x", "translate/psxrecomp/bios/openbios.bin": b"\0x",
+        "translate/psxrecomp/generated/OpenBIOS_full.c": b"void func_BFC00000(void);\n",
+        "translate/build-recompiler/psxrecomp-game.exe": b"\0x", "engine/parts/000-main.c.obj": b"\0D:/a/_temp/work/src/build\0",
+        "translate/game.toml": b'[game]\nload_address = "0x80010000"\ntext_size = "0x00010000"\n'}
 
 
 class AssetsTest(unittest.TestCase):
@@ -116,6 +127,68 @@ class AssetsTest(unittest.TestCase):
         b.write_bytes(b.read_bytes().replace(b" *", b"  "))
         self.verify(True)
         b.write_bytes(a.read_bytes())
+        self.verify(False)
+
+    def windows_kit(self):
+        path = self.dist / "Example-v1-windows-x64-build-kit.zip"
+        with zipfile.ZipFile(path, "w") as archive:
+            for name in [*BASE, "bios/openbios.bin", "Build_From_Disc.cmd", "Example.exe"]:
+                archive.writestr("kit/" + name, b"x")
+        checksum(path)
+
+    def pack(self, change=None, late=None, version="1", inputs=("@game-dispatch", "@game-full")):
+        """A pack next to its kit. `change` is in the builder's list of files, `late` came in afterwards."""
+        files = {name: data for name, data in {**PACK, **(change or {})}.items() if data is not None}
+        listed = {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
+        files["engine/pack.json"] = json.dumps({"format": 1, "product": "Example", "version": version, "files": listed,
+                                                "exe": "Example_Recompiled.exe", "link": {"inputs": inputs}}).encode()
+        path = self.dist / "Example-v1-windows-x64-translate.zip"
+        with zipfile.ZipFile(path, "w") as archive:
+            for name, data in {**files, **(late or {})}.items():
+                archive.writestr("Example-1-translate/" + name, data)
+        return checksum(path)
+
+    def test_translation_pack(self):
+        sidecar = self.pack()
+        self.verify(False)  # no kit beside it
+        self.windows_kit()
+        self.verify(True)
+        sidecar.write_bytes(b"0" * 64 + sidecar.read_bytes()[64:])
+        self.verify(False)
+        sidecar.unlink()
+        self.verify(False)
+
+    def test_translation_pack_contents(self):
+        self.windows_kit()
+        code = b"\0func_80011234\0"
+        for change in (
+                {"engine/parts/001-x.obj": code}, {"engine/cache/llvmcache-1": code},
+                {"translate/x.c": b"".join(b"void func_8001%04X(void);\n" % i for i in range(0, 20, 4))},
+                {"engine/parts/001-x.obj": b"\0D:\\projects\\work\\src\0"}, {"engine/parts/001-x.obj": b"\0D:/projects/work/src\0"},
+                {"Example.exe": "\0D:\\projects\\work\\src\0".encode("utf-16-le")},
+                {"mods/readme.txt": b"see C:\\Users\\somebody\\file"}, {"python/x.pyd": b"\0C:/Users/somebody/x\0"},
+                {"Example_Recompiled.exe": b"\0"}, {"product/other.exe": b"\0"}, {"game/x.txt": b"x"}, {"work/x.txt": b"x"},
+                {"translate/generated/x.c": b"x"}, {"product/saves/card.txt": b"x"}, {"translate/disc.cue": b"x"},
+                {"product/bios/scph1001.bin": b"x"}, {"product/assets/cover.png": b"x"}, {"docs/x.txt": b"x"},
+                {"Example.exe": None}, {"compiler/LICENSE.TXT": None}, {"translate/game.toml": b"[game]\n"}):
+            with self.subTest(change=str(change)[:70]):
+                self.pack(change)
+                self.verify(False)
+        for more in (dict(late={"mods/late.txt": b"x"}), dict(version="2"), dict(inputs=("@game-dispatch", "parts/0.obj"))):
+            with self.subTest(**more):
+                self.pack(**more)
+                self.verify(False)
+
+    def test_translation_pack_changed_after_the_build(self):
+        self.windows_kit()
+        path = self.pack().with_suffix("")
+        with zipfile.ZipFile(path) as archive:
+            files = {i.filename: archive.read(i) for i in archive.infolist()}
+        files["Example-1-translate/LICENSE"] = b"y"
+        with zipfile.ZipFile(path, "w") as archive:
+            for name, data in files.items():
+                archive.writestr(name, data)
+        checksum(path)
         self.verify(False)
 
     def test_orphan_multiple_and_bad_hash(self):
