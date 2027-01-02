@@ -151,7 +151,7 @@ does: double-click `<PRODUCT>.exe`, pick the disc and press Generate & rebuild; 
 `Build_From_Disc.cmd` with the disc and the BIOS named. Each build must boot and reach gameplay. The owner tests the
 kit and OKs it before anything is published.
 
-### The translation pack (Windows, not released yet)
+### The translation pack (Windows, optional)
 
 Build the pack from the finished Windows kit in a folder outside every port (see [kit/README.md](../kit/README.md),
 "Translation pack"). For a release:
@@ -160,14 +160,21 @@ Build the pack from the finished Windows kit in a folder outside every port (see
    shared workflow. GitHub then builds the pack as the artifact `translate-windows-x64`. The workflow never publishes
    it, because the audit needs the disc.
 2. Download the artifact.
-3. Audit it with the `audit_pack.py` command below. The audit must end with "clean" and exit 0.
+3. Audit it with the `audit_pack.py` command below, and keep its output in a file. The audit must end with "clean" and
+   exit 0.
 4. In a fresh folder, unzip the pack, start `<PRODUCT>.exe`, pick the disc and press Translate and play. The game must
    boot and reach gameplay.
-5. Attach that same zip and its `.sha256` to the release. Never attach another build.
+5. Publish the kits from the same commit (section 3).
+6. Attach that same zip to the release with `attach_translate_pack.py`. Never attach another build. The script refuses a
+   pack without a clean audit of that very file, a pack from another commit, and a release that already has one. Without
+   `--publish` it changes nothing and shows the new release notes.
 
 ```bash
 gh workflow run release.yml --ref main -f publish=false -f translate_pack=true
 gh run download <run> -n translate-windows-x64 -D <work>/out
+# After the audit, the test and the release, in the port's folder:
+python port-common/kit/attach_translate_pack.py <work>/out/$P-v$V-windows-x64-translate.zip \
+  --audit-log <work>/audit.log --run <run>            # add --publish to attach it
 ```
 
 For a test you can build it on your own PC. The release check refuses such a pack, because it names your folders:
@@ -182,7 +189,8 @@ The audit, for both:
 ```bash
 python -I port-common/tools/audit_pack.py <work>/out/$P-v$V-windows-x64-translate.zip --disc <track1.bin> \
   --toml game.toml --against <retail BIOS> --known <toolchain>/bin --known <toolchain>/lib/clang \
-  --known <toolchain>/x86_64-w64-mingw32/lib --known <embedded Python zip> --known <openbios.bin>
+  --known <toolchain>/x86_64-w64-mingw32/lib --known <embedded Python zip> --known <openbios.bin> \
+  > <work>/audit.log
 ```
 
 ### Setup launcher

@@ -10,6 +10,7 @@ stay the same). Every script here finds the port two folders up (`<port>/port-co
 | `build_setup_host.sh` | builds the Windows setup launcher `<PRODUCT>.exe` (no game C, OpenBIOS only) |
 | `build_kit_cache.sh` | prebuilt emitters + framework compiler cache for the Windows kit |
 | `build_translate_pack.py` | builds the translation pack from a Windows kit (see "Translation pack") |
+| `attach_translate_pack.py` | attaches a tested pack to a published release and names it in the notes |
 | `translate_game.py` | the player's side of that pack: disc in, finished game out |
 | `pack_launcher.py` | makes the pack's `recomplauncher.json` from the kit's, for RecompLauncher |
 | `standin_names.txt` | the framework functions that translated code calls; the pack's stand-in game calls them too |

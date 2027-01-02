@@ -1,4 +1,5 @@
 """tools/audit_pack.py against small synthetic packs and a synthetic disc (no game data)."""
+import hashlib
 import io
 import random
 import subprocess
@@ -53,6 +54,7 @@ class AuditPack(unittest.TestCase):
         code, text = self.audit(target=target)
         self.assertEqual(code, 1, text)
         self.assertIn("pack/x.zip!deep.dat", text)
+        self.assertIn("sha256 " + hashlib.sha256(target.read_bytes()).hexdigest(), text.splitlines())
 
     def test_known_file_is_not_compared_but_still_read(self):
         known = self.dir / "official.bin"
