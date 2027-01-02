@@ -151,6 +151,23 @@ does: double-click `<PRODUCT>.exe`, pick the disc and press Generate & rebuild; 
 `Build_From_Disc.cmd` with the disc and the BIOS named. Each build must boot and reach gameplay. The owner tests the
 kit and OKs it before anything is published.
 
+### The translation pack (Windows, not released yet)
+
+It is built from the finished Windows kit, in a folder outside every port (see [kit/README.md](../kit/README.md),
+"Translation pack"):
+
+```bash
+mkdir -p <work>/kit && unzip -q dist/$P-v$V-windows-x64-build-kit.zip -d <work>/kit
+python port-common/kit/build_translate_pack.py --kit <work>/kit/$P-$V --out <work>/out --work <work>/build
+python -I port-common/tools/audit_pack.py <work>/out/$P-v$V-windows-x64-translate.zip --disc <track1.bin> \
+  --toml game.toml --against <retail BIOS> --known <toolchain>/bin --known <toolchain>/lib/clang \
+  --known <toolchain>/x86_64-w64-mingw32/lib --known <embedded Python zip> --known <openbios.bin>
+```
+
+The audit must end with "clean" and exit 0. It needs the disc, so it cannot run in the release workflow. Then unzip the
+pack into a fresh folder, start `<PRODUCT>.exe`, pick the disc and press Translate and play. The game must boot and reach
+gameplay.
+
 ### Setup launcher
 
 The Windows kit's main build path is `<PRODUCT>.exe` at its root: the framework's setup host (the runtime with no

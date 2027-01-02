@@ -29,8 +29,11 @@ Shared by the ports (psx-port-common, MIT). It holds no game data: every game-sp
 import argparse
 import hashlib
 import json
+import os
 import struct
 import sys
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 try:
@@ -314,14 +317,36 @@ def compare(a, sources, files, form1):
     bitmap[byte[starts]] = np.bitwise_or.reduceat((U(1) << (top & U(7))).astype(np.uint8), starts)
     del top, byte, starts
     first = {}  # hash -> (source, offset) of its first sighting
-    for si, (_, data) in enumerate(sources):
-        for start, h in chunks(data, w, False):
-            top = h >> U(64 - BITMAP_BITS)
-            cand = np.flatnonzero((bitmap[(top >> U(3)).astype(np.int64)] >> (top & U(7)).astype(np.uint8)) & 1)
-            hc = h[cand]
-            pos = np.minimum(np.searchsorted(index, hc), len(index) - 1)
-            for i in cand[index[pos] == hc]:
-                first.setdefault(int(h[i]), (si, start + int(i)))
+
+    def look_up(b, n):
+        """(offset in b, hash) of the windows of b that the exe may hold."""
+        h = window_hashes(b, n, w)
+        top = h >> U(64 - BITMAP_BITS)
+        cand = np.flatnonzero((bitmap[(top >> U(3)).astype(np.int64)] >> (top & U(7)).astype(np.uint8)) & 1)
+        hc = h[cand]
+        pos = np.minimum(np.searchsorted(index, hc), len(index) - 1)
+        hit = index[pos] == hc
+        return cand[hit], hc[hit]
+
+    # numpy works outside Python's lock, so threads share the search. Only this thread reads the sources, and it takes
+    # the results in order: the first sighting stays the first. A few chunks at a time bound the memory.
+    threads = min(os.cpu_count() or 1, 12)
+    with ThreadPoolExecutor(threads) as pool:
+        waiting = deque()
+
+        def take():
+            si, start, job = waiting.popleft()
+            for i, value in zip(*job.result()):
+                first.setdefault(int(value), (si, start + int(i)))
+
+        for si, (_, data) in enumerate(sources):
+            for start in range(0, max(len(data) - w + 1, 0), CHUNK):
+                n = min(CHUNK, len(data) - w + 1 - start)
+                waiting.append((si, start, pool.submit(look_up, data[start:start + n + w - 1], n)))
+                if len(waiting) > 2 * threads:
+                    take()
+        while waiting:
+            take()
     print(f"{a.exe}: {len(exe)} bytes, {len(index)} non-trivial {w}-byte runs ({int(skip.sum())} in public tables set"
           " aside); compared with "
           + ", ".join(f"{name} ({len(d)} bytes)" for name, d in sources))
